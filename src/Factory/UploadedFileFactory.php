@@ -9,6 +9,14 @@ use Psr\Http\Message\UploadedFileFactoryInterface;
 use Psr\Http\Message\UploadedFileInterface;
 use Waffle\Commons\Http\UploadedFile;
 
+/**
+ * PSR-17 uploaded-file factory.
+ *
+ * A file PHP received as an upload is moved by `moveTo()`. Any other stream, including
+ * one that names a file on disk, is copied: `moveTo()` writes its content to the
+ * destination and leaves the source in place, so the caller deletes the source file
+ * when it no longer needs it.
+ */
 final class UploadedFileFactory implements UploadedFileFactoryInterface
 {
     /**
