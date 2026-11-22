@@ -8,14 +8,14 @@ use InvalidArgumentException;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\StreamInterface;
 use Psr\Http\Message\UriInterface;
-use Waffle\Commons\Http\Abstract\AbstractMessage;
+use Waffle\Commons\Http\Abstract\AbstractRequest;
 
 /**
  * PSR-7 ServerRequestInterface implementation.
  *
  * @see https://www.php-fig.org/psr/psr-7/#321-psrhttpmessageserverrequestinterface
  */
-final class ServerRequest extends AbstractMessage implements ServerRequestInterface
+final class ServerRequest extends AbstractRequest implements ServerRequestInterface
 {
     private array $attributes = [];
     private array $cookieParams = [];
@@ -23,9 +23,6 @@ final class ServerRequest extends AbstractMessage implements ServerRequestInterf
     private array $queryParams = [];
     private array $serverParams = [];
     private array $uploadedFiles = [];
-    private ?string $requestTarget = null;
-    private string $method;
-    private UriInterface $uri;
 
     /**
      * @param string $method HTTP method.
@@ -51,8 +48,7 @@ final class ServerRequest extends AbstractMessage implements ServerRequestInterf
         array|object|null $parsedBody = null,
         array $uploadedFiles = [],
     ) {
-        $this->method = $this->filterMethod($method);
-        $this->uri = $uri;
+        parent::__construct($method, $uri);
         $this->headers = $this->normalizeHeaders($headers);
         $this->body = $this->createStreamBody($body);
         $this->protocolVersion = $version;
@@ -92,114 +88,6 @@ final class ServerRequest extends AbstractMessage implements ServerRequestInterf
         }
 
         throw new InvalidArgumentException('Invalid body type; must be string, resource, null, or StreamInterface.');
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    #[\Override]
-    public function getRequestTarget(): string
-    {
-        if (null !== $this->requestTarget) {
-            return $this->requestTarget;
-        }
-
-        // Builds target from URI if not set
-        $target = $this->uri->getPath();
-        if ($target === '') {
-            $target = '/';
-        }
-        if ($this->uri->getQuery() !== '') {
-            $target .= '?' . $this->uri->getQuery();
-        }
-
-        return $target;
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    #[\Override]
-    public function withRequestTarget(string $requestTarget): ServerRequestInterface
-    {
-        // Validates that there is no whitespace (PSR-7 section 3.2.1)
-        if (preg_match('/\s/', $requestTarget)) {
-            throw new InvalidArgumentException('Invalid request target provided; must not contain whitespace.');
-        }
-        $new = clone $this;
-        $new->requestTarget = $requestTarget;
-        return $new;
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    #[\Override]
-    public function getMethod(): string
-    {
-        return $this->method;
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    #[\Override]
-    public function withMethod(string $method): ServerRequestInterface
-    {
-        if ($method === $this->method) {
-            return clone $this;
-        }
-        $new = clone $this;
-        $new->method = $this->filterMethod($method);
-        return $new;
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    #[\Override]
-    public function getUri(): UriInterface
-    {
-        return $this->uri;
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    #[\Override]
-    public function withUri(UriInterface $uri, bool $preserveHost = false): ServerRequestInterface
-    {
-        $new = clone $this;
-        $new->uri = $uri;
-
-        if ($preserveHost && $this->hasHeader('Host')) {
-            // Host header is preserved, do nothing more.
-            return $new;
-        }
-
-        // Updates Host header from new URI
-        $host = $uri->getHost();
-        if ($host !== '') {
-            $port = $uri->getPort();
-            if (null !== $port) {
-                $host .= ':' . $port;
-            }
-            // Use withHeader to replace existing Host header
-            // (case logic is handled in AbstractMessage)
-            return $new->withHeader('Host', $host);
-        }
-
-        // If the new URI has no host, don't set the Host header.
-        return $new;
-    }
-
-    /**
-     * Returns a new instance with the given URI and the Host header preserved.
-     * Builder-pattern alternative to withUri($uri, true).
-     */
-    public function withUriPreservingHost(UriInterface $uri): static
-    {
-        return $this->withUri($uri, true);
     }
 
     /**
