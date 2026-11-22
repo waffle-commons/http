@@ -48,10 +48,7 @@ final class ServerRequest extends AbstractRequest implements ServerRequestInterf
         array|object|null $parsedBody = null,
         array $uploadedFiles = [],
     ) {
-        parent::__construct($method, $uri);
-        $this->headers = $this->normalizeHeaders($headers);
-        $this->body = $this->createStreamBody($body);
-        $this->protocolVersion = $version;
+        parent::__construct($method, $uri, $headers, $this->createStreamBody($body), $version);
         $this->serverParams = $serverParams;
         $this->cookieParams = $cookieParams;
         $this->queryParams = $queryParams;

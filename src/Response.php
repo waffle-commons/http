@@ -105,9 +105,7 @@ final class Response extends AbstractMessage implements ResponseInterface
     ) {
         $this->validateStatusCode($statusCode);
         $this->statusCode = $statusCode;
-        $this->protocolVersion = $version;
-        $this->headers = $this->normalizeHeaders($headers);
-        $this->body = $this->createStreamBody($body);
+        parent::__construct($headers, $this->createStreamBody($body), $version);
         // Sets the reason phrase: uses provided, otherwise standard, otherwise 'Unknown'
         $this->reasonPhrase = $reasonPhrase ?? self::REASON_PHRASES[$statusCode] ?? 'Unknown';
     }

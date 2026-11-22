@@ -19,8 +19,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - CI: TruffleHog v3.100.0 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
 - Development dependencies: PHPUnit 12.5.45, psalm 6.20.13 and igor-php `^0.11.0`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.
 - `igor.json`: `Psr\` is back among the safe namespaces, which igor's own defaults include.
-- M-http-12: `Request` and `ServerRequest` share one request-line implementation, the new `Abstract\AbstractRequest`: the Host header a URI sets is validated like any header value in both, and their withers return `static`.
-- M-http-06: `Uri`, `ServerRequest`, `Response`, `Abstract\AbstractRequest` and `GlobalsFactory` keep their own fields `readonly` and copy with clone-with; the shared header, body and protocol fields of `AbstractMessage` stay as they were.
+- M-http-12: `Request` and `ServerRequest` share one request-line implementation, the new `Abstract\AbstractRequest`: the Host header a URI sets is validated like any header value in both, and their withers return `static`. `Abstract\AbstractRequest` is `@internal`.
+- M-http-06: `Uri`, `ServerRequest`, `Response`, `Abstract\AbstractRequest`, `GlobalsFactory` and `Abstract\AbstractMessage` (headers, body, protocol version) keep their fields `readonly` and copy with clone-with. `AbstractMessage` sets them in a new protected constructor a subclass calls, and `normalizeHeaders()` no longer writes the header-name map.
 - M-http-02, M-http-03, M-http-04: native types where PHP 8.5 can express them: typed class constants, no `mixed` in `UploadedFilesNormalizer`, `ServerRequest::getParsedBody(): array|object|null` and a `readonly Closure` body-stream factory in `GlobalsFactory`.
 
 ### Fixed

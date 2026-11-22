@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Http\Abstract;
 
-use IgorPhp\IgorBundle\Attribute\WorkerSafe;
 use InvalidArgumentException;
 use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\StreamInterface;
 use Psr\Http\Message\UriInterface;
 
 /**
  * The request line of a PSR-7 request: method, request target and URI, plus the
  * Host header the URI drives. Shared by the client-side Request and the
  * ServerRequest, so both validate and copy these the same way.
+ *
+ * @internal The shared implementation of Request and ServerRequest, not part of the
+ *           public API: do not extend it.
  */
 abstract class AbstractRequest extends AbstractMessage implements RequestInterface
 {
@@ -21,10 +24,17 @@ abstract class AbstractRequest extends AbstractMessage implements RequestInterfa
     private readonly ?string $requestTarget;
 
     /**
-     * @throws InvalidArgumentException When the method is not an RFC 9110 token.
+     * @param array $headers Request headers.
+     * @throws InvalidArgumentException When the method is not an RFC 9110 token, or a header is invalid.
      */
-    protected function __construct(string $method, UriInterface $uri)
-    {
+    protected function __construct(
+        string $method,
+        UriInterface $uri,
+        array $headers,
+        StreamInterface $body,
+        string $protocolVersion = '1.1',
+    ) {
+        parent::__construct($headers, $body, $protocolVersion);
         $this->method = $this->filterMethod($method);
         $this->uri = $uri;
         $this->requestTarget = null;
@@ -104,8 +114,12 @@ abstract class AbstractRequest extends AbstractMessage implements RequestInterfa
             return $new;
         }
 
-        $new->syncHostHeader($uri);
-        return $new;
+        $host = $this->hostHeaderValue($uri);
+        if (null === $host) {
+            return $new;
+        }
+
+        return $new->replaceHeader('Host', $this->normalizeHeaderValue($host));
     }
 
     /**
@@ -118,36 +132,19 @@ abstract class AbstractRequest extends AbstractMessage implements RequestInterfa
     }
 
     /**
-     * Sets the Host header from the URI (host, then `:port` when it is not the
-     * scheme's default), replacing any Host header whatever its case. A URI
-     * without a host leaves the headers unchanged. The value is validated like
-     * any other header value.
-     *
-     * @throws InvalidArgumentException When the derived value is not a valid header value.
+     * The Host header value a URI sets: its host, then `:port` when the port is not
+     * the scheme's default; null for a URI without a host (the headers stay as they are).
      */
-    #[WorkerSafe(
-        scope: 'per-request-message',
-        reason: 'constructor and clone (withUri) Host sync; per-request message, never shared',
-    )]
-    protected function syncHostHeader(UriInterface $uri): void
+    protected function hostHeaderValue(UriInterface $uri): ?string
     {
         $host = $uri->getHost();
         if ($host === '') {
-            return;
+            return null;
         }
 
         $port = $uri->getPort();
-        if (null !== $port) {
-            $host .= ':' . $port;
-        }
 
-        $value = $this->normalizeHeaderValue($host);
-        if (array_key_exists('host', $this->headerNames)) {
-            unset($this->headers[$this->headerNames['host']]);
-        }
-
-        $this->headerNames['host'] = 'Host';
-        $this->headers['Host'] = $value;
+        return null === $port ? $host : $host . ':' . $port;
     }
 
     /**

@@ -6,6 +6,7 @@ namespace WaffleTests\Commons\Http;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
+use Waffle\Commons\Http\Abstract\AbstractMessage;
 use Waffle\Commons\Http\Abstract\AbstractRequest;
 use Waffle\Commons\Http\Factory\GlobalsFactory;
 use Waffle\Commons\Http\Response;
@@ -24,6 +25,7 @@ final class ReadonlyValueObjectsTest extends AbstractTestCase
     public static function classes(): iterable
     {
         yield 'Uri' => [Uri::class];
+        yield 'AbstractMessage' => [AbstractMessage::class];
         yield 'AbstractRequest' => [AbstractRequest::class];
         yield 'ServerRequest' => [ServerRequest::class];
         yield 'Response' => [Response::class];
@@ -79,5 +81,44 @@ final class ReadonlyValueObjectsTest extends AbstractTestCase
         static::assertSame(['q' => '1'], $changed->getQueryParams());
         static::assertSame(['p' => '1'], $changed->getParsedBody());
         static::assertNull($request->getParsedBody());
+    }
+
+    public function testMessageWithersChangeOnlyTheirOwnField(): void
+    {
+        $body = $this->createStream('new');
+        $response = new Response(200, ['X-A' => 'a', 'X-B' => 'b'], 'old');
+        $snapshot = static fn(Response $r): array => [
+            $r->getProtocolVersion(),
+            $r->getHeaders(),
+            (string) $r->getBody(),
+            $r->getStatusCode(),
+        ];
+        $before = $snapshot($response);
+
+        $version = $response->withProtocolVersion('2.0');
+        $replaced = $response->withHeader('x-a', 'z');
+        $added = $response->withAddedHeader('x-b', 'c');
+        $removed = $response->withoutHeader('X-A');
+        $newBody = $response->withBody($body);
+
+        static::assertSame($before, $snapshot($response));
+        static::assertSame(['2.0', $before[1], 'old', 200], $snapshot($version));
+        static::assertSame(['X-B' => ['b'], 'x-a' => ['z']], $replaced->getHeaders());
+        static::assertSame(['X-A' => ['a'], 'X-B' => ['b', 'c']], $added->getHeaders());
+        static::assertSame(['X-B' => ['b']], $removed->getHeaders());
+        static::assertFalse($removed->hasHeader('x-a'));
+        static::assertSame($body, $newBody->getBody());
+        static::assertSame($before[1], $newBody->getHeaders());
+    }
+
+    public function testWithUriReplacesTheHostHeaderOnTheCopyOnly(): void
+    {
+        $request = new ServerRequest('GET', new Uri('http://a.example/'), ['host' => 'a.example', 'X-K' => 'v']);
+        $moved = $request->withUri(new Uri('http://b.example:8080/'));
+
+        static::assertSame(['host' => ['a.example'], 'X-K' => ['v']], $request->getHeaders());
+        static::assertSame(['X-K' => ['v'], 'Host' => ['b.example:8080']], $moved->getHeaders());
+        static::assertSame(['a.example'], $request->withUri(new Uri('http://c.example/'), true)->getHeader('Host'));
+        static::assertSame($request->getHeaders(), $request->withUri(new Uri('/relative'))->getHeaders());
     }
 }

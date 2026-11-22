@@ -20,10 +20,8 @@ final class Request extends AbstractRequest
      */
     public function __construct(string $method, UriInterface $uri)
     {
-        parent::__construct($method, $uri);
-        $this->body = new Stream('php://temp', 'r+'); // Default empty body
-
         // PSR-7: during construction, implementations MUST attempt to set the Host header from a provided URI.
-        $this->syncHostHeader($uri);
+        $host = $this->hostHeaderValue($uri);
+        parent::__construct($method, $uri, null === $host ? [] : ['Host' => $host], new Stream('php://temp', 'r+'));
     }
 }
