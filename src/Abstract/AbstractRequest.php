@@ -16,9 +16,9 @@ use Psr\Http\Message\UriInterface;
  */
 abstract class AbstractRequest extends AbstractMessage implements RequestInterface
 {
-    private string $method;
-    private UriInterface $uri;
-    private ?string $requestTarget = null;
+    private readonly string $method;
+    private readonly UriInterface $uri;
+    private readonly ?string $requestTarget;
 
     /**
      * @throws InvalidArgumentException When the method is not an RFC 9110 token.
@@ -27,6 +27,7 @@ abstract class AbstractRequest extends AbstractMessage implements RequestInterfa
     {
         $this->method = $this->filterMethod($method);
         $this->uri = $uri;
+        $this->requestTarget = null;
     }
 
     /**
@@ -61,9 +62,7 @@ abstract class AbstractRequest extends AbstractMessage implements RequestInterfa
             throw new InvalidArgumentException('Invalid request target provided; must not contain whitespace.');
         }
 
-        $new = clone $this;
-        $new->requestTarget = $requestTarget;
-        return $new;
+        return clone($this, ['requestTarget' => $requestTarget]);
     }
 
     /**
@@ -81,9 +80,7 @@ abstract class AbstractRequest extends AbstractMessage implements RequestInterfa
     #[\Override]
     public function withMethod(string $method): static
     {
-        $new = clone $this;
-        $new->method = $this->filterMethod($method);
-        return $new;
+        return clone($this, ['method' => $this->filterMethod($method)]);
     }
 
     /**
@@ -101,8 +98,7 @@ abstract class AbstractRequest extends AbstractMessage implements RequestInterfa
     #[\Override]
     public function withUri(UriInterface $uri, bool $preserveHost = false): static
     {
-        $new = clone $this;
-        $new->uri = $uri;
+        $new = clone($this, ['uri' => $uri]);
 
         if ($preserveHost && $this->hasHeader('Host')) {
             return $new;

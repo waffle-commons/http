@@ -30,11 +30,11 @@ class GlobalsFactory implements GlobalsFactoryInterface
      */
     private readonly Closure $bodyStreamFactory;
 
-    private UploadedFilesNormalizer $uploadedFilesNormalizer;
+    private readonly UploadedFilesNormalizer $uploadedFilesNormalizer;
 
-    private ServerRequestHeadersMapper $headersMapper;
+    private readonly ServerRequestHeadersMapper $headersMapper;
 
-    private ServerRequestUriMapper $uriMapper;
+    private readonly ServerRequestUriMapper $uriMapper;
 
     /**
      * @param (callable(): StreamInterface)|null $bodyStreamFactory Factory to create a Stream for php://input.

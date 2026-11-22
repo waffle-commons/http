@@ -17,12 +17,12 @@ use Waffle\Commons\Http\Abstract\AbstractRequest;
  */
 final class ServerRequest extends AbstractRequest implements ServerRequestInterface
 {
-    private array $attributes = [];
-    private array $cookieParams = [];
-    private array|object|null $parsedBody = null;
-    private array $queryParams = [];
-    private array $serverParams = [];
-    private array $uploadedFiles = [];
+    private readonly array $attributes;
+    private readonly array $cookieParams;
+    private readonly array|object|null $parsedBody;
+    private readonly array $queryParams;
+    private readonly array $serverParams;
+    private readonly array $uploadedFiles;
 
     /**
      * @param string $method HTTP method.
@@ -57,6 +57,7 @@ final class ServerRequest extends AbstractRequest implements ServerRequestInterf
         $this->queryParams = $queryParams;
         $this->parsedBody = $parsedBody;
         $this->uploadedFiles = $uploadedFiles;
+        $this->attributes = [];
     }
 
     /**
@@ -114,9 +115,7 @@ final class ServerRequest extends AbstractRequest implements ServerRequestInterf
     #[\Override]
     public function withCookieParams(array $cookies): ServerRequestInterface
     {
-        $new = clone $this;
-        $new->cookieParams = $cookies;
-        return $new;
+        return clone($this, ['cookieParams' => $cookies]);
     }
 
     /**
@@ -134,9 +133,7 @@ final class ServerRequest extends AbstractRequest implements ServerRequestInterf
     #[\Override]
     public function withQueryParams(array $query): ServerRequestInterface
     {
-        $new = clone $this;
-        $new->queryParams = $query;
-        return $new;
+        return clone($this, ['queryParams' => $query]);
     }
 
     /**
@@ -156,9 +153,7 @@ final class ServerRequest extends AbstractRequest implements ServerRequestInterf
     {
         // NOTE: Deep validation to ensure array only contains
         // UploadedFileInterface instances could be added here.
-        $new = clone $this;
-        $new->uploadedFiles = $uploadedFiles;
-        return $new;
+        return clone($this, ['uploadedFiles' => $uploadedFiles]);
     }
 
     /**
@@ -181,9 +176,7 @@ final class ServerRequest extends AbstractRequest implements ServerRequestInterf
         if (!$isValid) {
             throw new InvalidArgumentException('Parsed body must be an array, object, or null.');
         }
-        $new = clone $this;
-        $new->parsedBody = $data;
-        return $new;
+        return clone($this, ['parsedBody' => $data]);
     }
 
     /**
@@ -210,9 +203,9 @@ final class ServerRequest extends AbstractRequest implements ServerRequestInterf
     #[\Override]
     public function withAttribute(string $name, $value): ServerRequestInterface
     {
-        $new = clone $this;
-        $new->attributes[$name] = $value;
-        return $new;
+        $attributes = $this->attributes;
+        $attributes[$name] = $value;
+        return clone($this, ['attributes' => $attributes]);
     }
 
     /**
@@ -224,8 +217,8 @@ final class ServerRequest extends AbstractRequest implements ServerRequestInterf
         if (!array_key_exists($name, $this->attributes)) {
             return clone $this; // No need to clone if attribute doesn't exist
         }
-        $new = clone $this;
-        unset($new->attributes[$name]);
-        return $new;
+        $attributes = $this->attributes;
+        unset($attributes[$name]);
+        return clone($this, ['attributes' => $attributes]);
     }
 }
