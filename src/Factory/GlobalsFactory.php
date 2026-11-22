@@ -26,6 +26,18 @@ use Waffle\Commons\Http\Stream;
 class GlobalsFactory implements GlobalsFactoryInterface
 {
     /**
+     * The request attribute that reports a body the factory could not parse. It is
+     * absent when the body parsed or was empty, so a `null` parsed body without it
+     * keeps meaning "no body content" (PSR-7).
+     */
+    public const string BODY_ERROR_ATTRIBUTE = 'waffle.body_error';
+
+    /**
+     * The {@see self::BODY_ERROR_ATTRIBUTE} value for a JSON body that is not valid JSON.
+     */
+    public const string BODY_ERROR_MALFORMED_JSON = 'malformed_json';
+
+    /**
      * @var Closure(): StreamInterface
      */
     private readonly Closure $bodyStreamFactory;
@@ -146,10 +158,17 @@ class GlobalsFactory implements GlobalsFactoryInterface
         $cookies = $_COOKIE;
         $queryParams = $_GET;
         $uploadedFiles = $this->createUploadedFilesFromGlobals();
-        // Parsed body (depends on method and Content-Type)
-        $parsedBody = $this->getParsedBody($method, $headers, $body);
+        // Parsed body (depends on method and Content-Type). Malformed JSON leaves it
+        // null, like an empty body, and is reported by the body-error attribute.
+        $bodyError = null;
+        try {
+            $parsedBody = $this->getParsedBody($method, $headers, $body);
+        } catch (\JsonException) {
+            $parsedBody = null;
+            $bodyError = self::BODY_ERROR_MALFORMED_JSON;
+        }
 
-        return new ServerRequest(
+        $request = new ServerRequest(
             $method,
             $uri,
             $headers,
@@ -160,7 +179,9 @@ class GlobalsFactory implements GlobalsFactoryInterface
             $queryParams,
             $parsedBody,
             $uploadedFiles,
-        ); // serverParams
+        );
+
+        return null === $bodyError ? $request : $request->withAttribute(self::BODY_ERROR_ATTRIBUTE, $bodyError);
     }
 
     /**
@@ -172,6 +193,7 @@ class GlobalsFactory implements GlobalsFactoryInterface
      *
      * @param array<string, string> $headers
      * @return array|object|null
+     * @throws \JsonException When a JSON body is malformed.
      */
     #[WorkerSafe(
         reason: 'the single superglobal boundary (AGENTS.md section 2): $_POST is read at call time for the request being built',
@@ -218,9 +240,11 @@ class GlobalsFactory implements GlobalsFactoryInterface
     }
 
     /**
-     * Decodes a JSON request body into an array. Returns `null` on an empty body,
-     * malformed JSON, or a scalar/null payload. A failure to read the body is not
-     * one of those: it propagates, so it is never mistaken for "no body".
+     * Decodes a JSON request body into an array. Returns `null` on an empty body or a
+     * scalar/null payload. Malformed JSON and a failure to read the body are not
+     * those: they propagate, so neither is mistaken for "no body".
+     *
+     * @throws \JsonException When the body is not valid JSON.
      */
     private function parseJsonBody(StreamInterface $body): ?array
     {
@@ -229,11 +253,7 @@ class GlobalsFactory implements GlobalsFactoryInterface
             return null;
         }
 
-        try {
-            $decoded = json_decode(json: $bodyContents, associative: true, depth: 512, flags: JSON_THROW_ON_ERROR);
-        } catch (\JsonException) {
-            return null;
-        }
+        $decoded = json_decode(json: $bodyContents, associative: true, depth: 512, flags: JSON_THROW_ON_ERROR);
 
         return is_array($decoded) ? $decoded : null;
     }

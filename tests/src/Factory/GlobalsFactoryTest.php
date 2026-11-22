@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use phpmock\phpunit\PHPMock;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\WithoutErrorHandler;
+use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\StreamInterface;
 use Psr\Http\Message\UploadedFileInterface;
 use RuntimeException;
@@ -100,20 +101,21 @@ class GlobalsFactoryTest extends AbstractTestCase
     }
 
     /**
-     * A JSON request body becomes the parsed body; an empty, malformed or scalar one does not.
+     * A JSON request body becomes the parsed body; an empty, malformed or scalar one does
+     * not, and only a malformed one is reported by the body-error attribute.
      *
-     * @return iterable<string, array{string, array<string, int>|null}>
+     * @return iterable<string, array{string, array<string, int>|null, string|null}>
      */
     public static function jsonBodies(): iterable
     {
-        yield 'an object' => ['{"a":1}', ['a' => 1]];
-        yield 'empty' => ['', null];
-        yield 'malformed' => ['{"a":', null];
-        yield 'a scalar' => ['42', null];
+        yield 'an object' => ['{"a":1}', ['a' => 1], null];
+        yield 'empty' => ['', null, null];
+        yield 'malformed' => ['{"a":', null, GlobalsFactory::BODY_ERROR_MALFORMED_JSON];
+        yield 'a scalar' => ['42', null, null];
     }
 
     #[DataProvider('jsonBodies')]
-    public function testParsesAJsonBodyOnly(string $json, ?array $expected): void
+    public function testParsesAJsonBodyOnly(string $json, ?array $expected, ?string $bodyError): void
     {
         $this->setGlobals(server: ['REQUEST_METHOD' => 'POST', 'CONTENT_TYPE' => 'application/json; charset=utf-8']);
         $stream = new StreamFactory()->createStream($json);
@@ -122,6 +124,23 @@ class GlobalsFactoryTest extends AbstractTestCase
         $request = new GlobalsFactory(bodyStreamFactory: static fn() => $stream)->createFromGlobals();
 
         static::assertSame($expected, $request->getParsedBody());
+        static::assertSame($bodyError, $request->getAttribute(GlobalsFactory::BODY_ERROR_ATTRIBUTE));
+    }
+
+    public function testAMalformedJsonBodyIsToldApartFromAnEmptyOne(): void
+    {
+        $this->setGlobals(server: ['REQUEST_METHOD' => 'POST', 'CONTENT_TYPE' => 'application/json']);
+        $fromBody = static function (string $json): ServerRequestInterface {
+            $stream = new StreamFactory()->createStream($json);
+            $stream->rewind();
+            return new GlobalsFactory(bodyStreamFactory: static fn() => $stream)->createFromGlobals();
+        };
+
+        static::assertSame([], $fromBody('')->getAttributes());
+        static::assertSame(
+            [GlobalsFactory::BODY_ERROR_ATTRIBUTE => GlobalsFactory::BODY_ERROR_MALFORMED_JSON],
+            $fromBody('{"a":')->getAttributes(),
+        );
     }
 
     public function testABodyReadFailureIsNotTakenForAnEmptyJsonBody(): void

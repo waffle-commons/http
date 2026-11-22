@@ -25,7 +25,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 
 ### Fixed
 - M-http-18: `Request` and `ServerRequest` refuse a method that is not an RFC 9110 token with `InvalidArgumentException`.
-- M-http-15: `GlobalsFactory` no longer reports a JSON body it could not read as an empty body; only malformed JSON gives a `null` parsed body.
+- M-http-15: `GlobalsFactory` no longer reports a JSON body it could not read as an empty body, and tells a malformed JSON body from an empty one: the parsed body stays `null` and the request carries the new attribute `GlobalsFactory::BODY_ERROR_ATTRIBUTE` (`waffle.body_error`) set to `malformed_json`. An attribute rather than an exception: the factory runs before the PSR-15 pipeline, where the error handler's `InvalidArgumentException` → 400 mapping cannot catch it, and a throw would fail requests that pass today.
 
 ## [0.1.0-beta7] — 2026-11
 
