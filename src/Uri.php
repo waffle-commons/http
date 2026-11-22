@@ -41,6 +41,11 @@ final class Uri implements UriInterface
     ];
 
     /**
+     * An RFC 3986 host: a bracketed IP literal, or a registered name (possibly empty).
+     */
+    private const string HOST_PATTERN = '/^(?:\[[a-zA-Z0-9\-\._~!\$&\'\(\)\*\+,;=:%]+\]|[a-zA-Z0-9\-\._~!\$&\'\(\)\*\+,;=%\x80-\xFF]*)$/D';
+
+    /**
      * @param string $uri The URI string to parse.
      * @throws InvalidArgumentException If the URI cannot be parsed.
      */
@@ -81,21 +86,50 @@ final class Uri implements UriInterface
 
     /**
      * Filters and assembles user info.
+     *
+     * RFC 3986 section 3.2.1: the user and the password are percent-encoded outside the
+     * unreserved and sub-delims sets (an existing `%XX` is kept), so neither can carry the
+     * `@ / ? # : [ ]` delimiters that would move the authority to another host.
      */
     private function filterUserInfo(string $user, #[\SensitiveParameter] ?string $password = null): string
     {
-        $userInfo = $user;
+        $userInfo = $this->encodeUserInfoPart($user);
         if (null !== $password && '' !== $password) {
-            $userInfo .= ':' . $password;
+            $userInfo .= ':' . $this->encodeUserInfoPart($password);
         }
         return $userInfo;
     }
 
     /**
-     * Filters and normalizes the host (lowercase).
+     * Percent-encodes one user-info part (user or password).
+     */
+    private function encodeUserInfoPart(#[\SensitiveParameter] string $part): string
+    {
+        return (
+            preg_replace_callback(
+                '/(?:[^a-zA-Z0-9_\-\.~!\$&\'\(\)\*\+,;=%]+|%(?![A-Fa-f0-9]{2}))/',
+                static fn(array $matches): string => rawurlencode($matches[0] ?? ''),
+                $part,
+            ) ?? ''
+        );
+    }
+
+    /**
+     * Validates and normalizes the host (lowercase).
+     *
+     * RFC 3986 section 3.2.2: a host is an IP literal in brackets or a registered name
+     * (unreserved, sub-delims, percent-encoded or non-ASCII octets). Anything else, such
+     * as `/ ? # @ \ :`, whitespace or a control character, is refused: it would make the
+     * host a client parses from the string differ from the host this object reports.
+     *
+     * @throws InvalidArgumentException For an invalid host.
      */
     private function filterHost(string $host): string
     {
+        if (1 !== preg_match(self::HOST_PATTERN, $host)) {
+            throw new InvalidArgumentException('Invalid URI host; it must be an RFC 3986 host.');
+        }
+
         return strtolower($host);
     }
 
