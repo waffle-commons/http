@@ -10,6 +10,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 ### Security
 - S-A01-01.
 - S-A01-02 (MEDIUM, http).
+- S-A01-07 (LOW, http).
 - S-B1-02 (MEDIUM, queue).
 - S-B1-07 (LOW, queue).
 - S-B1-08 (LOW, queue).
