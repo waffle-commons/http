@@ -27,7 +27,7 @@ final class ServerRequestUriMapper
      * bracketed IPv6 literal, with an optional port. Nothing that would end the authority (`/ ? # @ \`), no
      * whitespace or control character.
      */
-    private const string HOST = '/^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._~-]+)(?::(\d{1,5}))?$/D';
+    private const string HOST = '/^(\[[0-9A-Fa-f]*:[0-9A-Fa-f:.]*\]|[A-Za-z0-9._~-]+)(?::(\d{1,5}))?$/D';
 
     /**
      * @param array<string, string> $server

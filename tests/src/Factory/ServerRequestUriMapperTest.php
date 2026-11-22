@@ -114,6 +114,7 @@ class ServerRequestUriMapperTest extends AbstractTestCase
         yield 'a line break' => ["evil.example\r\nX: 1"];
         yield 'a port out of range' => ['evil.example:99999'];
         yield 'a backslash' => ['evil.example\\admin'];
+        yield 'brackets without an IPv6 address' => ['[.]'];
     }
 
     /**
