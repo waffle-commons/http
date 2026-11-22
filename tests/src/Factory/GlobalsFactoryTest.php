@@ -6,11 +6,13 @@ namespace WaffleTests\Commons\Http\Factory;
 
 use InvalidArgumentException;
 use phpmock\phpunit\PHPMock;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\WithoutErrorHandler;
 use Psr\Http\Message\StreamInterface;
 use Psr\Http\Message\UploadedFileInterface;
 use RuntimeException;
 use Waffle\Commons\Http\Factory\GlobalsFactory;
+use Waffle\Commons\Http\Factory\StreamFactory;
 use Waffle\Commons\Http\Factory\UploadedFilesNormalizer;
 use WaffleTests\Commons\Http\AbstractTestCase;
 
@@ -97,6 +99,31 @@ class GlobalsFactoryTest extends AbstractTestCase
         static::assertSame($stream, $request->getBody());
     }
 
+    /**
+     * A JSON request body becomes the parsed body; an empty, malformed or scalar one does not.
+     *
+     * @return iterable<string, array{string, array<string, int>|null}>
+     */
+    public static function jsonBodies(): iterable
+    {
+        yield 'an object' => ['{"a":1}', ['a' => 1]];
+        yield 'empty' => ['', null];
+        yield 'malformed' => ['{"a":', null];
+        yield 'a scalar' => ['42', null];
+    }
+
+    #[DataProvider('jsonBodies')]
+    public function testParsesAJsonBodyOnly(string $json, ?array $expected): void
+    {
+        $this->setGlobals(server: ['REQUEST_METHOD' => 'POST', 'CONTENT_TYPE' => 'application/json; charset=utf-8']);
+        $stream = new StreamFactory()->createStream($json);
+        $stream->rewind();
+
+        $request = new GlobalsFactory(bodyStreamFactory: static fn() => $stream)->createFromGlobals();
+
+        static::assertSame($expected, $request->getParsedBody());
+    }
+
     public function testAuthorizationHeaderFromGlobals(): void
     {
         $this->setGlobals(server: ['HTTP_AUTHORIZATION' => 'Bearer 12345']);
@@ -118,7 +145,9 @@ class GlobalsFactoryTest extends AbstractTestCase
             'PHP_AUTH_PW' => 'secret',
         ]);
         $request = new GlobalsFactory()->createFromGlobals();
-        static::assertSame('waffle:secret', $request->getUri()->getUserInfo());
+        // S-A01-01: the credentials reach authentication through the Authorization header, never the URI.
+        static::assertSame('', $request->getUri()->getUserInfo());
+        static::assertStringNotContainsString('secret', (string) $request->getUri());
         static::assertSame('Basic ' . base64_encode('waffle:secret'), $request->getHeaderLine('Authorization'));
     }
 
