@@ -26,7 +26,7 @@ final class Uri implements UriInterface
      * Standard ports for various schemes.
      * @var array<string, int>
      */
-    private const STANDARD_PORTS = [
+    private const array STANDARD_PORTS = [
         'http' => 80,
         'https' => 443,
         'ftp' => 21,

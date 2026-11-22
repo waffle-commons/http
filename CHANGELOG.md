@@ -19,9 +19,11 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - CI: TruffleHog v3.100.0 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
 - Development dependencies: PHPUnit 12.5.45, psalm 6.20.13 and igor-php `^0.11.0`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.
 - `igor.json`: `Psr\` is back among the safe namespaces, which igor's own defaults include.
+- M-http-02, M-http-03, M-http-04: native types where PHP 8.5 can express them: typed class constants, no `mixed` in `UploadedFilesNormalizer`, `ServerRequest::getParsedBody(): array|object|null` and a `readonly Closure` body-stream factory in `GlobalsFactory`.
 
 ### Fixed
 - M-http-18: `Request` and `ServerRequest` refuse a method that is not an RFC 9110 token with `InvalidArgumentException`.
+- M-http-15: `GlobalsFactory` no longer reports a JSON body it could not read as an empty body; only malformed JSON gives a `null` parsed body.
 
 ## [0.1.0-beta7] — 2026-11
 

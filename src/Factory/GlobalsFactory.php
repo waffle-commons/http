@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Http\Factory;
 
+use Closure;
 use IgorPhp\IgorBundle\Attribute\WorkerSafe;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\StreamInterface;
@@ -25,9 +26,9 @@ use Waffle\Commons\Http\Stream;
 class GlobalsFactory implements GlobalsFactoryInterface
 {
     /**
-     * @var callable(): StreamInterface
+     * @var Closure(): StreamInterface
      */
-    private $bodyStreamFactory;
+    private readonly Closure $bodyStreamFactory;
 
     private UploadedFilesNormalizer $uploadedFilesNormalizer;
 
@@ -56,14 +57,16 @@ class GlobalsFactory implements GlobalsFactoryInterface
         ?string $uploadBaseDir = null,
     ) {
         // Provides a default factory if none is given
-        $this->bodyStreamFactory = $bodyStreamFactory ?? static function (): Stream {
-            $resource = fopen('php://input', mode: 'r');
-            if (false === $resource) {
-                throw new RuntimeException('Failed to open php://input stream.');
-            }
-            assert(is_resource($resource), description: 'fopen must return a resource after false check.');
-            return new Stream($resource);
-        };
+        $this->bodyStreamFactory = null !== $bodyStreamFactory
+            ? $bodyStreamFactory(...)
+            : static function (): Stream {
+                $resource = fopen('php://input', mode: 'r');
+                if (false === $resource) {
+                    throw new RuntimeException('Failed to open php://input stream.');
+                }
+                assert(is_resource($resource), description: 'fopen must return a resource after false check.');
+                return new Stream($resource);
+            };
         $this->uploadedFilesNormalizer =
             $uploadedFilesNormalizer ?? new UploadedFilesNormalizer($this->ensureUploadBaseDir($uploadBaseDir));
         $this->headersMapper = $headersMapper ?? new ServerRequestHeadersMapper();
@@ -215,21 +218,24 @@ class GlobalsFactory implements GlobalsFactoryInterface
     }
 
     /**
-     * Decodes a JSON request body into an array/object. Returns `null` on empty
-     * body, malformed JSON, or scalar/null payloads.
+     * Decodes a JSON request body into an array. Returns `null` on an empty body,
+     * malformed JSON, or a scalar/null payload. A failure to read the body is not
+     * one of those: it propagates, so it is never mistaken for "no body".
      */
-    private function parseJsonBody(StreamInterface $body): array|object|null
+    private function parseJsonBody(StreamInterface $body): ?array
     {
-        try {
-            $bodyContents = $body->getContents();
-            if ($bodyContents === '') {
-                return null;
-            }
-            $decoded = json_decode(json: $bodyContents, associative: true, depth: 512, flags: JSON_THROW_ON_ERROR);
-            return is_array($decoded) || is_object($decoded) ? $decoded : null;
-        } catch (\Exception) {
+        $bodyContents = $body->getContents();
+        if ($bodyContents === '') {
             return null;
         }
+
+        try {
+            $decoded = json_decode(json: $bodyContents, associative: true, depth: 512, flags: JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return null;
+        }
+
+        return is_array($decoded) ? $decoded : null;
     }
 
     /**

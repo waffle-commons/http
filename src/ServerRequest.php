@@ -19,8 +19,7 @@ final class ServerRequest extends AbstractMessage implements ServerRequestInterf
 {
     private array $attributes = [];
     private array $cookieParams = [];
-    /** @var null|array|object */
-    private $parsedBody = null;
+    private array|object|null $parsedBody = null;
     private array $queryParams = [];
     private array $serverParams = [];
     private array $uploadedFiles = [];
@@ -278,7 +277,7 @@ final class ServerRequest extends AbstractMessage implements ServerRequestInterf
      * {@inheritdoc}
      */
     #[\Override]
-    public function getParsedBody()
+    public function getParsedBody(): array|object|null
     {
         return $this->parsedBody;
     }

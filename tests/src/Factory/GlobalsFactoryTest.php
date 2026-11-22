@@ -124,6 +124,18 @@ class GlobalsFactoryTest extends AbstractTestCase
         static::assertSame($expected, $request->getParsedBody());
     }
 
+    public function testABodyReadFailureIsNotTakenForAnEmptyJsonBody(): void
+    {
+        $this->setGlobals(server: ['REQUEST_METHOD' => 'POST', 'CONTENT_TYPE' => 'application/json']);
+        $stream = $this->createStub(StreamInterface::class);
+        $stream->method('getContents')->willThrowException(new RuntimeException('read failed'));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('read failed');
+
+        new GlobalsFactory(bodyStreamFactory: static fn() => $stream)->createFromGlobals();
+    }
+
     public function testAuthorizationHeaderFromGlobals(): void
     {
         $this->setGlobals(server: ['HTTP_AUTHORIZATION' => 'Bearer 12345']);

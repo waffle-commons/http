@@ -23,7 +23,7 @@ final class Response extends AbstractMessage implements ResponseInterface
     /**
      * @var array<int, string> Map of standard HTTP status codes and their reason phrases.
      */
-    private const REASON_PHRASES = [
+    private const array REASON_PHRASES = [
         100 => 'Continue',
         101 => 'Switching Protocols',
         102 => 'Processing',
