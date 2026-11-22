@@ -25,7 +25,7 @@ final class Request extends AbstractMessage implements RequestInterface
      */
     public function __construct(string $method, UriInterface $uri)
     {
-        $this->method = $method;
+        $this->method = $this->filterMethod($method);
         $this->uri = $uri;
         $this->body = new Stream('php://temp', 'r+'); // Default empty body
 
@@ -88,7 +88,7 @@ final class Request extends AbstractMessage implements RequestInterface
     public function withMethod(string $method): RequestInterface
     {
         $new = clone $this;
-        $new->method = $method;
+        $new->method = $this->filterMethod($method);
         return $new;
     }
 

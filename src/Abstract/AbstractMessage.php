@@ -191,6 +191,23 @@ abstract class AbstractMessage implements MessageInterface
     }
 
     /**
+     * Validates an HTTP request method: an RFC 9110 token (section 9.1), case kept.
+     *
+     * A method that is not a token (whitespace, CR, LF, a separator, an empty string)
+     * would let the request line be split on the wire, so it is refused.
+     *
+     * @throws InvalidArgumentException
+     */
+    protected function filterMethod(string $method): string
+    {
+        if (1 !== preg_match('/^[a-zA-Z0-9!#$%&\'*+.^_`|~-]+$/D', $method)) {
+            throw new InvalidArgumentException('Invalid HTTP method; it must be an RFC 9110 token.');
+        }
+
+        return $method;
+    }
+
+    /**
      * Validates a header name.
      *
      * @param string $name

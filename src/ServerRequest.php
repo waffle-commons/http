@@ -52,7 +52,7 @@ final class ServerRequest extends AbstractMessage implements ServerRequestInterf
         array|object|null $parsedBody = null,
         array $uploadedFiles = [],
     ) {
-        $this->method = $method;
+        $this->method = $this->filterMethod($method);
         $this->uri = $uri;
         $this->headers = $this->normalizeHeaders($headers);
         $this->body = $this->createStreamBody($body);
@@ -150,9 +150,8 @@ final class ServerRequest extends AbstractMessage implements ServerRequestInterf
         if ($method === $this->method) {
             return clone $this;
         }
-        // NOTE: Method validation (e.g., RFC 7230 token format) could be added here.
         $new = clone $this;
-        $new->method = $method;
+        $new->method = $this->filterMethod($method);
         return $new;
     }
 
