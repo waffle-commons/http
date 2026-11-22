@@ -50,6 +50,15 @@ final class UriAuthorityTest extends AbstractTestCase
         );
     }
 
+    public function testAnEmptyUserRemovesTheUserInfo(): void
+    {
+        $uri = new Uri('http://u:p@h.example/')->withUserInfo('', 'pw');
+
+        static::assertSame('', $uri->getUserInfo());
+        static::assertSame('h.example', $uri->getAuthority());
+        static::assertSame('http://h.example/', (string) $uri);
+    }
+
     public function testParsedUserInfoIsEncoded(): void
     {
         $uri = new Uri('http://us%20er:pa"ss@h.example/');

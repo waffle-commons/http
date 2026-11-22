@@ -21,6 +21,7 @@ excludes = [
     "tests/src/UploadedFileTest.php",
     "tests/src/Factory/StreamFactoryTest.php",
     "tests/src/Emitter/ResponseEmitterTest.php",
+    "tests/src/UriHostWithoutIntlTest.php",
 ]
 
 [guard.perimeter]
