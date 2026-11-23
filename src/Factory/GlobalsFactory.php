@@ -13,6 +13,7 @@ use RuntimeException;
 use Waffle\Commons\Contracts\Http\GlobalsFactoryInterface;
 use Waffle\Commons\Http\ServerRequest;
 use Waffle\Commons\Http\Stream;
+use Waffle\Commons\Utils\Error\CapturedError;
 use Waffle\Commons\Utils\Error\ErrorCapture;
 
 /**
@@ -105,11 +106,16 @@ class GlobalsFactory implements GlobalsFactoryInterface
         // Assert::within() — an error that names the symptom and hides the
         // cause. The second is_dir() covers the benign race where a parallel
         // worker created the directory between the check and the call.
-        if (!is_dir($uploadBaseDir) && !self::createDirectory($uploadBaseDir) && !is_dir($uploadBaseDir)) {
-            throw new RuntimeException(sprintf(
-                'Upload base directory "%s" does not exist and could not be created.',
-                $uploadBaseDir,
-            ));
+        if (!is_dir($uploadBaseDir)) {
+            [$created, $error] = self::createDirectory($uploadBaseDir);
+            if (!$created && !is_dir($uploadBaseDir)) {
+                // mkdir()'s own warning ("mkdir(): Permission denied") names the cause, never the path.
+                throw new RuntimeException(sprintf(
+                    'Upload base directory "%s" does not exist and could not be created%s.',
+                    $uploadBaseDir,
+                    $error === null ? '' : ': ' . $error->message,
+                ));
+            }
         }
 
         return $uploadBaseDir;
@@ -121,13 +127,13 @@ class GlobalsFactory implements GlobalsFactoryInterface
      * directory: the loser's mkdir() returns false AND emits "mkdir(): File exists",
      * which reached the logs on every concurrent boot. The scoped handler turns
      * that warning into the boolean result (utils' `ErrorCapture`); the caller's is_dir() re-check
-     * decides, so a directory that really could not be created still throws.
+     * decides, so a directory that really could not be created still throws, with the warning's reason.
+     *
+     * @return array{0: bool, 1: ?CapturedError} Whether mkdir() succeeded, and the warning it raised.
      */
-    private static function createDirectory(string $path): bool
+    private static function createDirectory(string $path): array
     {
-        [$created] = ErrorCapture::run(static fn(): bool => mkdir($path, 0o775, true));
-
-        return $created;
+        return ErrorCapture::run(static fn(): bool => mkdir($path, 0o775, true));
     }
 
     /**

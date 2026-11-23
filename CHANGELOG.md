@@ -24,7 +24,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - M-http-06: `Uri`, `ServerRequest`, `Response`, `Abstract\AbstractRequest`, `GlobalsFactory` and `Abstract\AbstractMessage` (headers, body, protocol version) keep their fields `readonly` and copy with clone-with. `AbstractMessage` sets them in a new protected constructor a subclass calls, and `normalizeHeaders()` no longer writes the header-name map.
 - M-http-02, M-http-03, M-http-04: native types where PHP 8.5 can express them: typed class constants, no `mixed` in `UploadedFilesNormalizer`, `ServerRequest::getParsedBody(): array|object|null` and a `readonly Closure` body-stream factory in `GlobalsFactory`.
 - M-http-11: `TrustedProxyClientIpResolver` uses utils' `Assert::parseCidr()` and `Assert::packedInCidr()` instead of its own CIDR parser and matcher. An invalid entry is refused with utils' `ValidationException` (an `InvalidArgumentException`), and a prefix is decimal digits only, as everywhere else in the framework.
-- M-http-17: `GlobalsFactory` uses utils' `ErrorCapture` to keep the upload directory's `mkdir()` warning quiet, instead of its own scoped error handler.
+- M-http-17: `GlobalsFactory` uses utils' `ErrorCapture` to keep the upload directory's `mkdir()` warning quiet, instead of its own scoped error handler; an upload directory that cannot be created names `mkdir()`'s reason in its exception.
 - M-http-20: `Uri` and `ServerRequestUriMapper` use utils' `Http\DefaultPort` for a scheme's default port, instead of their own table and tests.
 
 ### Fixed

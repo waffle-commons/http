@@ -380,7 +380,7 @@ class GlobalsFactoryTest extends AbstractTestCase
         try {
             $this->expectException(RuntimeException::class);
             $this->expectExceptionMessage(sprintf(
-                'Upload base directory "%s" does not exist and could not be created.',
+                'Upload base directory "%s" does not exist and could not be created: mkdir(): File exists.',
                 $squatter,
             ));
 
