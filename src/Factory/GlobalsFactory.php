@@ -13,6 +13,7 @@ use RuntimeException;
 use Waffle\Commons\Contracts\Http\GlobalsFactoryInterface;
 use Waffle\Commons\Http\ServerRequest;
 use Waffle\Commons\Http\Stream;
+use Waffle\Commons\Utils\Error\ErrorCapture;
 
 /**
  * Creates a ServerRequestInterface (PSR-7) instance from PHP superglobals.
@@ -119,18 +120,14 @@ class GlobalsFactory implements GlobalsFactoryInterface
      * `FileCache::attempt()`). Workers that boot together race to create the same
      * directory: the loser's mkdir() returns false AND emits "mkdir(): File exists",
      * which reached the logs on every concurrent boot. The scoped handler turns
-     * that warning into the boolean result; the caller's is_dir() re-check
+     * that warning into the boolean result (utils' `ErrorCapture`); the caller's is_dir() re-check
      * decides, so a directory that really could not be created still throws.
      */
     private static function createDirectory(string $path): bool
     {
-        set_error_handler(static fn(): bool => true);
+        [$created] = ErrorCapture::run(static fn(): bool => mkdir($path, 0o775, true));
 
-        try {
-            return mkdir($path, 0o775, true);
-        } finally {
-            restore_error_handler();
-        }
+        return $created;
     }
 
     /**
