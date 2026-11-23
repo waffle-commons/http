@@ -6,6 +6,7 @@ namespace Waffle\Commons\Http\Factory;
 
 use Psr\Http\Message\UriInterface;
 use Waffle\Commons\Http\Uri;
+use Waffle\Commons\Utils\Http\DefaultPort;
 
 /**
  * Reconstructs a PSR-7 {@see UriInterface} from a server-parameters array (`$_SERVER`).
@@ -37,7 +38,7 @@ final class ServerRequestUriMapper
         $scheme = $this->detectScheme($server);
         [$host, $port] = $this->extractHostAndPort($server, $scheme);
         $path = explode(separator: '?', string: $server['REQUEST_URI'] ?? '/', limit: 2)[0];
-        $isDefault = 'http' === $scheme && 80 === $port || 'https' === $scheme && 443 === $port;
+        $isDefault = DefaultPort::isDefault($scheme, $port);
 
         return new Uri()
             ->withScheme($scheme)
@@ -69,7 +70,7 @@ final class ServerRequestUriMapper
     private function extractHostAndPort(array $server, string $scheme): array
     {
         $raw = $server['HTTP_HOST'] ?? $server['SERVER_NAME'] ?? 'localhost';
-        $default = (int) ($server['SERVER_PORT'] ?? ('http' === $scheme ? 80 : 443));
+        $default = (int) ($server['SERVER_PORT'] ?? DefaultPort::web($scheme));
         $matches = [];
 
         if (1 !== preg_match(self::HOST, $raw, $matches)) {

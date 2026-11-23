@@ -15,7 +15,6 @@ use Waffle\Commons\Http\Factory\UploadedFilesNormalizer;
 use Waffle\Commons\Http\Response;
 use Waffle\Commons\Http\ServerRequest;
 use Waffle\Commons\Http\Stream;
-use Waffle\Commons\Http\Uri;
 
 /**
  * Every declaration the PHP 8.5 type system can express carries its native type
@@ -28,7 +27,6 @@ final class NativeTypesTest extends AbstractTestCase
      */
     public static function constants(): iterable
     {
-        yield 'Uri::STANDARD_PORTS' => [Uri::class, 'STANDARD_PORTS', 'array'];
         yield 'Stream::READABLE_MODES' => [Stream::class, 'READABLE_MODES', 'string'];
         yield 'Stream::WRITABLE_MODES' => [Stream::class, 'WRITABLE_MODES', 'string'];
         yield 'Response::REASON_PHRASES' => [Response::class, 'REASON_PHRASES', 'array'];
