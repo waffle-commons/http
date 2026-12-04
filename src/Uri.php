@@ -6,6 +6,7 @@ namespace Waffle\Commons\Http;
 
 use InvalidArgumentException;
 use Psr\Http\Message\UriInterface;
+use Waffle\Commons\Utils\Http\DefaultPort;
 
 /**
  * PSR-7 UriInterface implementation.
@@ -14,31 +15,13 @@ use Psr\Http\Message\UriInterface;
  */
 final class Uri implements UriInterface
 {
-    private string $scheme = '';
-    private string $userInfo = '';
-    private string $host = '';
-    private ?int $port = null;
-    private string $path = '';
-    private string $query = '';
-    private string $fragment = '';
-
-    /**
-     * Standard ports for various schemes.
-     * @var array<string, int>
-     */
-    private const STANDARD_PORTS = [
-        'http' => 80,
-        'https' => 443,
-        'ftp' => 21,
-        'gopher' => 70,
-        'nntp' => 119,
-        'news' => 119,
-        'telnet' => 23,
-        'tn3270' => 23,
-        'imap' => 143,
-        'pop' => 110,
-        'ldap' => 389,
-    ];
+    private readonly string $scheme;
+    private readonly string $userInfo;
+    private readonly string $host;
+    private readonly ?int $port;
+    private readonly string $path;
+    private readonly string $query;
+    private readonly string $fragment;
 
     /**
      * @param string $uri The URI string to parse.
@@ -46,11 +29,7 @@ final class Uri implements UriInterface
      */
     public function __construct(string $uri = '')
     {
-        if ('' === $uri) {
-            return;
-        }
-
-        $parts = parse_url($uri);
+        $parts = '' === $uri ? [] : parse_url($uri);
         if (false === $parts) {
             throw new InvalidArgumentException(sprintf('Unable to parse URI: "%s".', $uri));
         }
@@ -81,22 +60,47 @@ final class Uri implements UriInterface
 
     /**
      * Filters and assembles user info.
+     *
+     * RFC 3986 section 3.2.1: the user and the password are percent-encoded outside the
+     * unreserved and sub-delims sets (an existing `%XX` is kept), so neither can carry the
+     * `@ / ? # : [ ]` delimiters that would move the authority to another host.
      */
     private function filterUserInfo(string $user, #[\SensitiveParameter] ?string $password = null): string
     {
-        $userInfo = $user;
+        // PSR-7: an empty user removes the user information, the password with it.
+        if ('' === $user) {
+            return '';
+        }
+
+        $userInfo = $this->encodeUserInfoPart($user);
         if (null !== $password && '' !== $password) {
-            $userInfo .= ':' . $password;
+            $userInfo .= ':' . $this->encodeUserInfoPart($password);
         }
         return $userInfo;
     }
 
     /**
-     * Filters and normalizes the host (lowercase).
+     * Percent-encodes one user-info part (user or password).
+     */
+    private function encodeUserInfoPart(#[\SensitiveParameter] string $part): string
+    {
+        return (
+            preg_replace_callback(
+                '/(?:[^a-zA-Z0-9_\-\.~!\$&\'\(\)\*\+,;=%]+|%(?![A-Fa-f0-9]{2}))/',
+                static fn(array $matches): string => rawurlencode($matches[0] ?? ''),
+                $part,
+            ) ?? ''
+        );
+    }
+
+    /**
+     * Validates and normalizes the host ({@see UriHostNormaliser}).
+     *
+     * @throws InvalidArgumentException For an invalid host.
      */
     private function filterHost(string $host): string
     {
-        return strtolower($host);
+        return UriHostNormaliser::normalise($host);
     }
 
     /**
@@ -283,10 +287,7 @@ final class Uri implements UriInterface
         }
 
         // If a standard port is defined for the scheme and it matches, return null
-        if (
-            array_key_exists($this->scheme, self::STANDARD_PORTS)
-            && $this->port === self::STANDARD_PORTS[$this->scheme]
-        ) {
+        if (DefaultPort::isDefault($this->scheme, $this->port)) {
             return null;
         }
 
@@ -327,11 +328,8 @@ final class Uri implements UriInterface
     #[\Override]
     public function withScheme(string $scheme): UriInterface
     {
-        $new = clone $this;
-        $new->scheme = $this->filterScheme($scheme);
-        // Re-validates port against new scheme
-        $new->port = $this->filterPort($this->port);
-        return $new;
+        // Re-validates the port against the new scheme.
+        return clone($this, ['scheme' => $this->filterScheme($scheme), 'port' => $this->filterPort($this->port)]);
     }
 
     /**
@@ -340,9 +338,7 @@ final class Uri implements UriInterface
     #[\Override]
     public function withUserInfo(string $user, #[\SensitiveParameter] ?string $password = null): UriInterface
     {
-        $new = clone $this;
-        $new->userInfo = $this->filterUserInfo($user, $password);
-        return $new;
+        return clone($this, ['userInfo' => $this->filterUserInfo($user, $password)]);
     }
 
     /**
@@ -354,9 +350,7 @@ final class Uri implements UriInterface
         if ($host === $this->host) {
             return $this;
         }
-        $new = clone $this;
-        $new->host = $this->filterHost($host);
-        return $new;
+        return clone($this, ['host' => $this->filterHost($host)]);
     }
 
     /**
@@ -365,9 +359,7 @@ final class Uri implements UriInterface
     #[\Override]
     public function withPort(?int $port): UriInterface
     {
-        $new = clone $this;
-        $new->port = $this->filterPort($port);
-        return $new;
+        return clone($this, ['port' => $this->filterPort($port)]);
     }
 
     /**
@@ -379,9 +371,7 @@ final class Uri implements UriInterface
         if ($path === $this->path) {
             return $this;
         }
-        $new = clone $this;
-        $new->path = $this->filterPath($path);
-        return $new;
+        return clone($this, ['path' => $this->filterPath($path)]);
     }
 
     /**
@@ -393,9 +383,7 @@ final class Uri implements UriInterface
         if ($query === $this->query) {
             return $this;
         }
-        $new = clone $this;
-        $new->query = $this->filterQuery($query);
-        return $new;
+        return clone($this, ['query' => $this->filterQuery($query)]);
     }
 
     /**
@@ -407,8 +395,6 @@ final class Uri implements UriInterface
         if ($fragment === $this->fragment) {
             return $this;
         }
-        $new = clone $this;
-        $new->fragment = $this->filterFragment($fragment);
-        return $new;
+        return clone($this, ['fragment' => $this->filterFragment($fragment)]);
     }
 }

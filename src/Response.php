@@ -17,13 +17,13 @@ use Waffle\Commons\Http\Abstract\AbstractMessage;
  */
 final class Response extends AbstractMessage implements ResponseInterface
 {
-    private int $statusCode = 200;
-    private string $reasonPhrase = 'OK';
+    private readonly int $statusCode;
+    private readonly string $reasonPhrase;
 
     /**
      * @var array<int, string> Map of standard HTTP status codes and their reason phrases.
      */
-    private const REASON_PHRASES = [
+    private const array REASON_PHRASES = [
         100 => 'Continue',
         101 => 'Switching Protocols',
         102 => 'Processing',
@@ -105,9 +105,7 @@ final class Response extends AbstractMessage implements ResponseInterface
     ) {
         $this->validateStatusCode($statusCode);
         $this->statusCode = $statusCode;
-        $this->protocolVersion = $version;
-        $this->headers = $this->normalizeHeaders($headers);
-        $this->body = $this->createStreamBody($body);
+        parent::__construct($headers, $this->createStreamBody($body), $version);
         // Sets the reason phrase: uses provided, otherwise standard, otherwise 'Unknown'
         $this->reasonPhrase = $reasonPhrase ?? self::REASON_PHRASES[$statusCode] ?? 'Unknown';
     }
@@ -162,10 +160,10 @@ final class Response extends AbstractMessage implements ResponseInterface
     {
         $this->validateStatusCode($code);
 
-        $new = clone $this;
-        $new->statusCode = $code;
-        $new->reasonPhrase = $reasonPhrase === '' ? self::REASON_PHRASES[$code] ?? 'Unknown' : $reasonPhrase;
-        return $new;
+        return clone($this, [
+            'statusCode' => $code,
+            'reasonPhrase' => $reasonPhrase === '' ? self::REASON_PHRASES[$code] ?? 'Unknown' : $reasonPhrase,
+        ]);
     }
 
     /**

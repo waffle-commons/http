@@ -5,6 +5,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Released in lockstep with the Waffle Commons umbrella tag.
 
+## [Unreleased]
+
+### Security
+- S-A01-01.
+- S-A01-02.
+- S-A01-07 (LOW, http).
+- S-B1-02 (MEDIUM, queue).
+- S-B1-07 (LOW, queue).
+- S-B1-08 (LOW, queue).
+- S-A03-04 (LOW, http).
+
+### Changed
+- CI: TruffleHog v3.100.1 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
+- Development dependencies: PHPUnit 12.5.45, psalm 6.20.13, igor-php `^0.11.0` and mago `^1.61`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.
+- `igor.json`: `Psr\` is back among the safe namespaces, which igor's own defaults include.
+- M-http-12: `Request` and `ServerRequest` share one request-line implementation, the new `Abstract\AbstractRequest`: the Host header a URI sets is validated like any header value in both, and their withers return `static`. `Abstract\AbstractRequest` is `@internal`.
+- M-http-06: `Uri`, `ServerRequest`, `Response`, `Abstract\AbstractRequest`, `GlobalsFactory` and `Abstract\AbstractMessage` (headers, body, protocol version) keep their fields `readonly` and copy with clone-with. `AbstractMessage` sets them in a new protected constructor a subclass calls, and `normalizeHeaders()` no longer writes the header-name map.
+- M-http-02, M-http-03, M-http-04: native types where PHP 8.5 can express them: typed class constants, no `mixed` in `UploadedFilesNormalizer`, `ServerRequest::getParsedBody(): array|object|null` and a `readonly Closure` body-stream factory in `GlobalsFactory`.
+- M-http-11: `TrustedProxyClientIpResolver` uses utils' `Assert::parseCidr()` and `Assert::packedInCidr()` instead of its own CIDR parser and matcher. An invalid entry is refused with utils' `ValidationException` (an `InvalidArgumentException`), and a prefix is decimal digits only, as everywhere else in the framework.
+- M-http-17: `GlobalsFactory` uses utils' `ErrorCapture` to keep the upload directory's `mkdir()` warning quiet, instead of its own scoped error handler; an upload directory that cannot be created names `mkdir()`'s reason in its exception.
+- M-http-20: `Uri` and `ServerRequestUriMapper` use utils' `Http\DefaultPort` for a scheme's default port, instead of their own table and tests.
+
+### Fixed
+- M-http-18: `Request` and `ServerRequest` refuse a method that is not an RFC 9110 token with `InvalidArgumentException`.
+- M-http-15: `GlobalsFactory` no longer reports a JSON body it could not read as an empty body, and tells a malformed JSON body from an empty one: the parsed body stays `null` and the request carries the new attribute `GlobalsFactory::BODY_ERROR_ATTRIBUTE` (`waffle.body_error`) set to `malformed_json`. An attribute rather than an exception: the factory runs before the PSR-15 pipeline, where the error handler's `InvalidArgumentException` → 400 mapping cannot catch it, and a throw would fail requests that pass today.
+
 ## [0.1.0-beta7] — 2026-11
 
 **Theme: the client address behind trusted proxies.**

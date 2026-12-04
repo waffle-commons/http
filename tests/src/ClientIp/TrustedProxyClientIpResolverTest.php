@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Waffle\Commons\Http\ClientIp\TrustedProxyClientIpResolver;
 use Waffle\Commons\Http\Factory\ServerRequestFactory;
+use Waffle\Commons\Utils\Exception\ValidationException;
 use WaffleTests\Commons\Http\AbstractTestCase;
 
 #[CoversClass(TrustedProxyClientIpResolver::class)]
@@ -89,6 +90,8 @@ final class TrustedProxyClientIpResolverTest extends AbstractTestCase
         yield 'not an address' => ['proxy.internal'];
         yield 'a prefix too long' => ['10.0.0.0/33'];
         yield 'a non-numeric prefix' => ['10.0.0.0/abc'];
+        yield 'a v6 prefix too long' => ['fd00::/129'];
+        yield 'an empty prefix' => ['10.0.0.0/'];
     }
 
     #[DataProvider('invalidEntries')]
@@ -97,5 +100,29 @@ final class TrustedProxyClientIpResolverTest extends AbstractTestCase
         $this->expectException(InvalidArgumentException::class);
 
         new TrustedProxyClientIpResolver([$entry]);
+    }
+
+    /** M-http-11: the proxy list is parsed by the one utils CIDR parser, whose refusal is a validation error. */
+    public function testRefusesAnInvalidEntryWithTheSharedParser(): void
+    {
+        $this->expectException(ValidationException::class);
+
+        new TrustedProxyClientIpResolver(['10.0.0.0/8', '10.0.0.0/33']);
+    }
+
+    /** A partial-byte prefix and a bare address both trust exactly their range. */
+    public function testMatchesPartialBytePrefixesAndBareAddresses(): void
+    {
+        $resolver = new TrustedProxyClientIpResolver(['172.16.0.0/12', '192.0.2.1']);
+
+        $request = new ServerRequestFactory()
+            ->createServerRequest('GET', '/', ['REMOTE_ADDR' => '172.31.0.9'])
+            ->withHeader('X-Forwarded-For', '203.0.113.7, 192.0.2.1');
+        static::assertSame('203.0.113.7', $resolver->resolve($request));
+
+        $outside = new ServerRequestFactory()
+            ->createServerRequest('GET', '/', ['REMOTE_ADDR' => '172.32.0.9'])
+            ->withHeader('X-Forwarded-For', '203.0.113.7');
+        static::assertSame('172.32.0.9', $resolver->resolve($outside));
     }
 }

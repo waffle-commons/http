@@ -22,7 +22,7 @@ class AbstractMessageTest extends AbstractTestCase
         $this->message = new class extends AbstractMessage {
             public function __construct()
             {
-                $this->body = new \Waffle\Commons\Http\Stream(fopen(filename: 'php://temp', mode: 'r+'));
+                parent::__construct([], new \Waffle\Commons\Http\Stream(fopen(filename: 'php://temp', mode: 'r+')));
             }
         };
     }
