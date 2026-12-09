@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Http\Factory;
 
+use Closure;
 use IgorPhp\IgorBundle\Attribute\WorkerSafe;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\StreamInterface;
@@ -12,6 +13,8 @@ use RuntimeException;
 use Waffle\Commons\Contracts\Http\GlobalsFactoryInterface;
 use Waffle\Commons\Http\ServerRequest;
 use Waffle\Commons\Http\Stream;
+use Waffle\Commons\Utils\Error\CapturedError;
+use Waffle\Commons\Utils\Error\ErrorCapture;
 
 /**
  * Creates a ServerRequestInterface (PSR-7) instance from PHP superglobals.
@@ -25,15 +28,27 @@ use Waffle\Commons\Http\Stream;
 class GlobalsFactory implements GlobalsFactoryInterface
 {
     /**
-     * @var callable(): StreamInterface
+     * The request attribute that reports a body the factory could not parse. It is
+     * absent when the body parsed or was empty, so a `null` parsed body without it
+     * keeps meaning "no body content" (PSR-7).
      */
-    private $bodyStreamFactory;
+    public const string BODY_ERROR_ATTRIBUTE = 'waffle.body_error';
 
-    private UploadedFilesNormalizer $uploadedFilesNormalizer;
+    /**
+     * The {@see self::BODY_ERROR_ATTRIBUTE} value for a JSON body that is not valid JSON.
+     */
+    public const string BODY_ERROR_MALFORMED_JSON = 'malformed_json';
 
-    private ServerRequestHeadersMapper $headersMapper;
+    /**
+     * @var Closure(): StreamInterface
+     */
+    private readonly Closure $bodyStreamFactory;
 
-    private ServerRequestUriMapper $uriMapper;
+    private readonly UploadedFilesNormalizer $uploadedFilesNormalizer;
+
+    private readonly ServerRequestHeadersMapper $headersMapper;
+
+    private readonly ServerRequestUriMapper $uriMapper;
 
     /**
      * @param (callable(): StreamInterface)|null $bodyStreamFactory Factory to create a Stream for php://input.
@@ -56,14 +71,16 @@ class GlobalsFactory implements GlobalsFactoryInterface
         ?string $uploadBaseDir = null,
     ) {
         // Provides a default factory if none is given
-        $this->bodyStreamFactory = $bodyStreamFactory ?? static function (): Stream {
-            $resource = fopen('php://input', mode: 'r');
-            if (false === $resource) {
-                throw new RuntimeException('Failed to open php://input stream.');
-            }
-            assert(is_resource($resource), description: 'fopen must return a resource after false check.');
-            return new Stream($resource);
-        };
+        $this->bodyStreamFactory = null !== $bodyStreamFactory
+            ? $bodyStreamFactory(...)
+            : static function (): Stream {
+                $resource = fopen('php://input', mode: 'r');
+                if (false === $resource) {
+                    throw new RuntimeException('Failed to open php://input stream.');
+                }
+                assert(is_resource($resource), description: 'fopen must return a resource after false check.');
+                return new Stream($resource);
+            };
         $this->uploadedFilesNormalizer =
             $uploadedFilesNormalizer ?? new UploadedFilesNormalizer($this->ensureUploadBaseDir($uploadBaseDir));
         $this->headersMapper = $headersMapper ?? new ServerRequestHeadersMapper();
@@ -89,11 +106,16 @@ class GlobalsFactory implements GlobalsFactoryInterface
         // Assert::within() — an error that names the symptom and hides the
         // cause. The second is_dir() covers the benign race where a parallel
         // worker created the directory between the check and the call.
-        if (!is_dir($uploadBaseDir) && !self::createDirectory($uploadBaseDir) && !is_dir($uploadBaseDir)) {
-            throw new RuntimeException(sprintf(
-                'Upload base directory "%s" does not exist and could not be created.',
-                $uploadBaseDir,
-            ));
+        if (!is_dir($uploadBaseDir)) {
+            [$created, $error] = self::createDirectory($uploadBaseDir);
+            if (!$created && !is_dir($uploadBaseDir)) {
+                // mkdir()'s own warning ("mkdir(): Permission denied") names the cause, never the path.
+                throw new RuntimeException(sprintf(
+                    'Upload base directory "%s" does not exist and could not be created%s.',
+                    $uploadBaseDir,
+                    $error === null ? '' : ': ' . $error->message,
+                ));
+            }
         }
 
         return $uploadBaseDir;
@@ -104,18 +126,14 @@ class GlobalsFactory implements GlobalsFactoryInterface
      * `FileCache::attempt()`). Workers that boot together race to create the same
      * directory: the loser's mkdir() returns false AND emits "mkdir(): File exists",
      * which reached the logs on every concurrent boot. The scoped handler turns
-     * that warning into the boolean result; the caller's is_dir() re-check
-     * decides, so a directory that really could not be created still throws.
+     * that warning into the boolean result (utils' `ErrorCapture`); the caller's is_dir() re-check
+     * decides, so a directory that really could not be created still throws, with the warning's reason.
+     *
+     * @return array{0: bool, 1: ?CapturedError} Whether mkdir() succeeded, and the warning it raised.
      */
-    private static function createDirectory(string $path): bool
+    private static function createDirectory(string $path): array
     {
-        set_error_handler(static fn(): bool => true);
-
-        try {
-            return mkdir($path, 0o775, true);
-        } finally {
-            restore_error_handler();
-        }
+        return ErrorCapture::run(static fn(): bool => mkdir($path, 0o775, true));
     }
 
     /**
@@ -143,10 +161,17 @@ class GlobalsFactory implements GlobalsFactoryInterface
         $cookies = $_COOKIE;
         $queryParams = $_GET;
         $uploadedFiles = $this->createUploadedFilesFromGlobals();
-        // Parsed body (depends on method and Content-Type)
-        $parsedBody = $this->getParsedBody($method, $headers, $body);
+        // Parsed body (depends on method and Content-Type). Malformed JSON leaves it
+        // null, like an empty body, and is reported by the body-error attribute.
+        $bodyError = null;
+        try {
+            $parsedBody = $this->getParsedBody($method, $headers, $body);
+        } catch (\JsonException) {
+            $parsedBody = null;
+            $bodyError = self::BODY_ERROR_MALFORMED_JSON;
+        }
 
-        return new ServerRequest(
+        $request = new ServerRequest(
             $method,
             $uri,
             $headers,
@@ -157,7 +182,9 @@ class GlobalsFactory implements GlobalsFactoryInterface
             $queryParams,
             $parsedBody,
             $uploadedFiles,
-        ); // serverParams
+        );
+
+        return null === $bodyError ? $request : $request->withAttribute(self::BODY_ERROR_ATTRIBUTE, $bodyError);
     }
 
     /**
@@ -169,6 +196,7 @@ class GlobalsFactory implements GlobalsFactoryInterface
      *
      * @param array<string, string> $headers
      * @return array|object|null
+     * @throws \JsonException When a JSON body is malformed.
      */
     #[WorkerSafe(
         reason: 'the single superglobal boundary (AGENTS.md section 2): $_POST is read at call time for the request being built',
@@ -215,21 +243,22 @@ class GlobalsFactory implements GlobalsFactoryInterface
     }
 
     /**
-     * Decodes a JSON request body into an array/object. Returns `null` on empty
-     * body, malformed JSON, or scalar/null payloads.
+     * Decodes a JSON request body into an array. Returns `null` on an empty body or a
+     * scalar/null payload. Malformed JSON and a failure to read the body are not
+     * those: they propagate, so neither is mistaken for "no body".
+     *
+     * @throws \JsonException When the body is not valid JSON.
      */
-    private function parseJsonBody(StreamInterface $body): array|object|null
+    private function parseJsonBody(StreamInterface $body): ?array
     {
-        try {
-            $bodyContents = $body->getContents();
-            if ($bodyContents === '') {
-                return null;
-            }
-            $decoded = json_decode(json: $bodyContents, associative: true, depth: 512, flags: JSON_THROW_ON_ERROR);
-            return is_array($decoded) || is_object($decoded) ? $decoded : null;
-        } catch (\Exception) {
+        $bodyContents = $body->getContents();
+        if ($bodyContents === '') {
             return null;
         }
+
+        $decoded = json_decode(json: $bodyContents, associative: true, depth: 512, flags: JSON_THROW_ON_ERROR);
+
+        return is_array($decoded) ? $decoded : null;
     }
 
     /**

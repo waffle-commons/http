@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Waffle\Commons\Http\Abstract;
 
-use IgorPhp\IgorBundle\Attribute\WorkerSafe;
 use InvalidArgumentException;
 use Psr\Http\Message\MessageInterface;
 use Psr\Http\Message\StreamInterface;
@@ -18,20 +17,38 @@ use Psr\Http\Message\StreamInterface;
 abstract class AbstractMessage implements MessageInterface
 {
     /** @var string $protocolVersion Protocol version. */
-    protected string $protocolVersion = '1.1';
+    protected readonly string $protocolVersion;
 
     /**
      * @var array<string, string> Map of normalized header names to their original casing.
      */
-    protected array $headerNames = [];
+    protected readonly array $headerNames;
 
     /**
      * @var array<string, string[]> Map of original header names to an array of values.
      */
-    protected array $headers = [];
+    protected readonly array $headers;
 
     /** @var StreamInterface $body Message body. */
-    protected StreamInterface $body;
+    protected readonly StreamInterface $body;
+
+    /**
+     * Initialises the shared message fields once, from a subclass constructor.
+     *
+     * @param array $headers Associative array of headers (validated and normalised).
+     * @throws InvalidArgumentException For an invalid header name or value.
+     */
+    protected function __construct(array $headers, StreamInterface $body, string $protocolVersion = '1.1')
+    {
+        $this->headers = $this->normalizeHeaders($headers);
+        $headerNames = [];
+        foreach (array_keys($this->headers) as $name) {
+            $headerNames[strtolower($name)] = $name;
+        }
+        $this->headerNames = $headerNames;
+        $this->body = $body;
+        $this->protocolVersion = $protocolVersion;
+    }
 
     /**
      * {@inheritdoc}
@@ -54,9 +71,7 @@ abstract class AbstractMessage implements MessageInterface
         if ($this->protocolVersion === $version) {
             return $this;
         }
-        $new = clone $this;
-        $new->protocolVersion = $version;
-        return $new;
+        return clone($this, ['protocolVersion' => $version]);
     }
 
     /**
@@ -108,20 +123,8 @@ abstract class AbstractMessage implements MessageInterface
     public function withHeader(string $name, $value): MessageInterface
     {
         $this->validateHeaderName($name);
-        $value = $this->normalizeHeaderValue($value);
-        $normalizedName = strtolower($name);
 
-        $new = clone $this;
-        // If the header exists (even with different case), remove it first
-        if ($new->hasHeader($name)) {
-            unset($new->headers[$new->headerNames[$normalizedName]]);
-        }
-
-        // Store the new case and value
-        $new->headerNames[$normalizedName] = $name;
-        $new->headers[$name] = $value;
-
-        return $new;
+        return $this->replaceHeader($name, $this->normalizeHeaderValue($value));
     }
 
     /**
@@ -132,21 +135,17 @@ abstract class AbstractMessage implements MessageInterface
     {
         $this->validateHeaderName($name);
         $value = $this->normalizeHeaderValue($value);
-        $normalizedName = strtolower($name);
 
-        $new = clone $this;
-        if (!$new->hasHeader($name)) {
-            // Simple add if header does not exist
-            $new->headerNames[$normalizedName] = $name;
-            $new->headers[$name] = $value;
-            return $new;
+        $originalName = $this->headerNames[strtolower($name)] ?? null;
+        if (null === $originalName) {
+            return $this->replaceHeader($name, $value);
         }
 
-        // Merge if header already exists
-        $originalName = $this->headerNames[$normalizedName] ?? '';
-        $new->headers[$originalName] = array_merge($this->headers[$originalName] ?? [], $value);
+        // Merge into the existing header, under its original casing.
+        $headers = $this->headers;
+        $headers[$originalName] = array_merge($headers[$originalName] ?? [], $value);
 
-        return $new;
+        return clone($this, ['headers' => $headers]);
     }
 
     /**
@@ -161,10 +160,11 @@ abstract class AbstractMessage implements MessageInterface
         }
 
         // Remove header from both maps
-        $originalName = $this->headerNames[$normalizedName];
-        $new = clone $this;
-        unset($new->headers[$originalName], $new->headerNames[$normalizedName]);
-        return $new;
+        $headerNames = $this->headerNames;
+        $headers = $this->headers;
+        unset($headers[$headerNames[$normalizedName]], $headerNames[$normalizedName]);
+
+        return clone($this, ['headerNames' => $headerNames, 'headers' => $headers]);
     }
 
     /**
@@ -185,9 +185,29 @@ abstract class AbstractMessage implements MessageInterface
         if ($body === $this->body) {
             return $this; // No change, return same instance
         }
-        $new = clone $this;
-        $new->body = $body;
-        return $new;
+        return clone($this, ['body' => $body]);
+    }
+
+    /**
+     * Returns a copy with the header set to the given (already validated) values,
+     * replacing any header of the same name whatever its case.
+     *
+     * @param string[] $value
+     */
+    protected function replaceHeader(string $name, array $value): static
+    {
+        $normalizedName = strtolower($name);
+        $headerNames = $this->headerNames;
+        $headers = $this->headers;
+        if (array_key_exists($normalizedName, $headerNames)) {
+            unset($headers[$headerNames[$normalizedName]]);
+        }
+
+        // Store the new case and value
+        $headerNames[$normalizedName] = $name;
+        $headers[$name] = $value;
+
+        return clone($this, ['headerNames' => $headerNames, 'headers' => $headers]);
     }
 
     /**
@@ -236,16 +256,14 @@ abstract class AbstractMessage implements MessageInterface
     }
 
     /**
-     * Normalizes an array of headers.
+     * Normalizes an array of headers: validates each name and value, keeps the casing given.
      *
      * @param array $headers Associative array of headers.
      * @return array<string, string[]> Normalized array of headers.
      */
-    #[WorkerSafe(scope: 'constructor-time', reason: 'header normalisation at construction; with* methods clone')]
     protected function normalizeHeaders(array $headers): array
     {
         $normalizedHeaders = [];
-        $this->headerNames = [];
 
         foreach ($headers as $name => $value) {
             if (!is_string($name)) {
@@ -255,12 +273,7 @@ abstract class AbstractMessage implements MessageInterface
                 ));
             }
             $this->validateHeaderName($name);
-            $value = $this->normalizeHeaderValue($value);
-            $normalizedName = strtolower($name);
-
-            // Stores the original case and values
-            $this->headerNames[$normalizedName] = $name;
-            $normalizedHeaders[$name] = $value;
+            $normalizedHeaders[$name] = $this->normalizeHeaderValue($value);
         }
 
         return $normalizedHeaders;

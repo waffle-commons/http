@@ -123,4 +123,21 @@ class UriTest extends AbstractTestCase
         static::assertSame('', $uri1->getFragment());
         static::assertSame('section-1', $uri2->getFragment());
     }
+
+    /** M-http-20: the default port of each scheme comes from the one utils table. */
+    public function testOmitsTheDefaultPortOfEachSchemeInTheTable(): void
+    {
+        static::assertNull(new Uri('HTTPS://example.com:443/')->getPort());
+        static::assertNull(new Uri('http://example.com:80/')->getPort());
+        static::assertNull(new Uri('ldap://example.com:389/')->getPort());
+        static::assertNull(new Uri('news://example.com:119/')->getPort());
+        static::assertSame(443, new Uri('http://example.com:443/')->getPort());
+        static::assertSame(80, new Uri('ws://example.com:80/')->getPort());
+        static::assertSame(
+            8443,
+            new Uri('https://example.com/')
+                ->withPort(8443)
+                ->getPort(),
+        );
+    }
 }

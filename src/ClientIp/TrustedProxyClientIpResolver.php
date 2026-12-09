@@ -7,6 +7,7 @@ namespace Waffle\Commons\Http\ClientIp;
 use InvalidArgumentException;
 use Psr\Http\Message\ServerRequestInterface;
 use Waffle\Commons\Contracts\Http\ClientIpResolverInterface;
+use Waffle\Commons\Utils\Assert;
 
 /**
  * The client address behind trusted proxies ([NET-01]).
@@ -24,13 +25,14 @@ final readonly class TrustedProxyClientIpResolver implements ClientIpResolverInt
     /**
      * @param list<string> $trustedProxies Proxy addresses or CIDR ranges (`10.0.0.0/8`, `fd00::/8`).
      *
-     * @throws InvalidArgumentException When an entry is neither an IP address nor a CIDR range.
+     * @throws InvalidArgumentException When an entry is neither an IP address nor a CIDR range (a
+     *         {@see \Waffle\Commons\Utils\Exception\ValidationException}, from {@see Assert::parseCidr()}).
      */
     public function __construct(array $trustedProxies = [])
     {
         $networks = [];
         foreach ($trustedProxies as $entry) {
-            $networks[] = self::parse($entry);
+            $networks[] = Assert::parseCidr($entry);
         }
 
         $this->networks = $networks;
@@ -81,55 +83,11 @@ final readonly class TrustedProxyClientIpResolver implements ClientIpResolverInt
         }
 
         foreach ($this->networks as [$network, $prefix]) {
-            if (strlen($network) === strlen($packed) && self::inPrefix($packed, $network, $prefix)) {
+            if (Assert::packedInCidr($packed, $network, $prefix)) {
                 return true;
             }
         }
 
         return false;
-    }
-
-    private static function inPrefix(string $address, string $network, int $prefix): bool
-    {
-        $bytes = intdiv($prefix, 8);
-        if (substr($address, 0, $bytes) !== substr($network, 0, $bytes)) {
-            return false;
-        }
-
-        $bits = $prefix % 8;
-        if ($bits === 0) {
-            return true;
-        }
-
-        $mask = (0xFF << (8 - $bits)) & 0xFF;
-
-        return (ord($address[$bytes]) & $mask) === (ord($network[$bytes]) & $mask);
-    }
-
-    /**
-     * @return array{string, int}
-     *
-     * @throws InvalidArgumentException
-     */
-    private static function parse(string $entry): array
-    {
-        $parts = explode('/', $entry, 2);
-        $packed = inet_pton($parts[0]);
-        if ($packed === false) {
-            throw new InvalidArgumentException('Not an IP address or CIDR range: "' . $entry . '".');
-        }
-
-        $max = strlen($packed) * 8;
-        $prefixText = $parts[1] ?? null;
-        if ($prefixText === null) {
-            return [$packed, $max];
-        }
-
-        $prefix = filter_var($prefixText, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => $max]]);
-        if ($prefix === false) {
-            throw new InvalidArgumentException('Invalid CIDR prefix in "' . $entry . '".');
-        }
-
-        return [$packed, $prefix];
     }
 }

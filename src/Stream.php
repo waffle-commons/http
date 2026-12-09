@@ -47,12 +47,12 @@ final class Stream implements StreamInterface
     /**
      * Stream modes considered readable.
      */
-    private const READABLE_MODES = '/r|a\+|ab\+|w\+|wb\+|x\+|xb\+|c\+|cb\+/';
+    private const string READABLE_MODES = '/r|a\+|ab\+|w\+|wb\+|x\+|xb\+|c\+|cb\+/';
 
     /**
      * Stream modes considered writable.
      */
-    private const WRITABLE_MODES = '/a|w|r\+|rb\+|rw|x|c/';
+    private const string WRITABLE_MODES = '/a|w|r\+|rb\+|rw|x|c/';
 
     /**
      * @param resource|string $stream Stream resource or file path.
