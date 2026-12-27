@@ -115,6 +115,8 @@ class ServerRequestUriMapperTest extends AbstractTestCase
         yield 'a port out of range' => ['evil.example:99999'];
         yield 'a backslash' => ['evil.example\\admin'];
         yield 'brackets without an IPv6 address' => ['[.]'];
+        yield 'an IPv4 shorthand' => ['127.1'];
+        yield 'an IPv4 address as one integer' => ['2130706433:8080'];
     }
 
     /**

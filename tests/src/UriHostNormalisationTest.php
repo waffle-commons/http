@@ -37,6 +37,7 @@ final class UriHostNormalisationTest extends AbstractTestCase
         yield 'uppercase ASCII' => ['Example.COM', 'example.com'];
         yield 'punycode kept' => ['xn--bcher-kva.example', 'xn--bcher-kva.example'];
         yield 'IPv4 kept' => ['127.0.0.1', '127.0.0.1'];
+        yield 'a name that starts with a number' => ['1.example.test', '1.example.test'];
         yield 'IPv6 literal kept' => ['[::1]', '[::1]'];
         yield 'IPv6 zone kept' => ['[fe80::1%25eth0]', '[fe80::1%25eth0]'];
         yield 'sub-delims kept' => ["a!\$&'()*+,;=b.test", "a!\$&'()*+,;=b.test"];
@@ -65,6 +66,12 @@ final class UriHostNormalisationTest extends AbstractTestCase
         yield 'invalid UTF-8' => ["\xFF.test"];
         yield 'encoded invalid UTF-8' => ['%FF.test'];
         yield 'joiner out of context' => ["ex\u{200C}ample.test"];
+        yield 'IPv4 shorthand' => ['127.1'];
+        yield 'IPv4 as one integer' => ['2130706433'];
+        yield 'IPv4 in hexadecimal' => ['0x7f.0.0.1'];
+        yield 'IPv4 with a final dot' => ['127.0.0.1.'];
+        yield 'decodes to an IPv4 shorthand' => ['%31%32%37.1'];
+        yield 'maps to an IPv4 shorthand' => ["\u{FF11}\u{FF12}\u{FF17}.\u{FF11}"];
     }
 
     #[DataProvider('normalisedHosts')]

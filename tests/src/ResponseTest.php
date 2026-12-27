@@ -35,6 +35,13 @@ class ResponseTest extends AbstractTestCase
         static::assertSame($stream, $response->getBody());
     }
 
+    /** RFC 9110 renamed 413 and 422; the error handler titles its responses with the same names. */
+    public function testTheReasonPhrasesAreThoseOfRfc9110(): void
+    {
+        static::assertSame('Content Too Large', new Response(413)->getReasonPhrase());
+        static::assertSame('Unprocessable Content', new Response(422)->getReasonPhrase());
+    }
+
     public function testConstructorCreatesStreamForStringBody(): void
     {
         $response = new Response(200, [], 'Hello World');

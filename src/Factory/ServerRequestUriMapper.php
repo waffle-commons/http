@@ -7,6 +7,7 @@ namespace Waffle\Commons\Http\Factory;
 use Psr\Http\Message\UriInterface;
 use Waffle\Commons\Http\Uri;
 use Waffle\Commons\Utils\Http\DefaultPort;
+use Waffle\Commons\Utils\Http\NumericHost;
 
 /**
  * Reconstructs a PSR-7 {@see UriInterface} from a server-parameters array (`$_SERVER`).
@@ -80,7 +81,7 @@ final class ServerRequestUriMapper
         $name = $matches[1] ?? '';
         $given = $matches[2] ?? '';
         $port = $given === '' ? $default : (int) $given;
-        if ($port < 1 || $port > 65_535) {
+        if ($port < 1 || $port > 65_535 || NumericHost::isShorthand($name)) {
             return ['', $default];
         }
 

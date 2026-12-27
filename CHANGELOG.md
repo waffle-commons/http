@@ -18,6 +18,8 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - Second audit, S-A08-02 (MEDIUM, http).
 
 ### Changed
+- A host whose last label is a number is an IPv4 address only as a dotted quad (utils' `Http\NumericHost`). `Uri` refuses a shorthand such as `127.1`, `2130706433` or `0x7f000001` with an `InvalidArgumentException`, and a `Host` header that holds one leaves the request without a host, which `TrustedHostMiddleware` refuses.
+- `Response` gives 413 and 422 their RFC 9110 reason phrases, `Content Too Large` and `Unprocessable Content`, the names the error handler titles them with.
 - `Factory\ServerRequestFactory` still implements contracts' `Http\ServerRequestFactoryInterface`, deprecated in 0.1.0-beta8; it implements PSR-17's `ServerRequestFactoryInterface` directly from 1.0.0-RC1, when the contracts alias is removed. Type against the PSR-17 interface (§10.4).
 - CI: TruffleHog v3.100.1 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
 - Development dependencies: PHPUnit 12.5.45, psalm 6.21.4, igor-php `^0.11.0` and mago `^1.61`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.

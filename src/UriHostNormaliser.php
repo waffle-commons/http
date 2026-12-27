@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Waffle\Commons\Http;
 
 use InvalidArgumentException;
+use Waffle\Commons\Utils\Http\NumericHost;
 
 /**
  * Validates and normalises the host of a {@see Uri}.
@@ -17,7 +18,9 @@ use InvalidArgumentException;
  * client resolves, the way cURL does: percent-decoding first, then an internationalised
  * name to its ASCII form (IDNA2008 with the UTS #46 mapping, nontransitional), then
  * lowercase. So `Uri::getHost()` is the host a client contacts when it is given the
- * string form of the URI.
+ * string form of the URI. A name that ends in a number, such as `127.1` or `2130706433`,
+ * is refused unless it is a dotted-quad IPv4 address: a client would contact an address
+ * the name does not show.
  *
  * @internal
  */
@@ -75,6 +78,10 @@ final readonly class UriHostNormaliser
         $name = strtolower($name);
         if (1 !== preg_match(self::NORMALISED_REG_NAME_PATTERN, $name)) {
             throw new InvalidArgumentException('Invalid URI host; its normalised form is not a valid host.');
+        }
+
+        if (NumericHost::isShorthand($name)) {
+            throw new InvalidArgumentException('Invalid URI host; a numeric host must be a dotted-quad IPv4 address.');
         }
 
         return $name;
