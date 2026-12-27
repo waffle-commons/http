@@ -15,6 +15,7 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - S-B1-07 (LOW, queue).
 - S-B1-08 (LOW, queue).
 - S-A03-04 (LOW, http).
+- Second audit, S-A08-02 (MEDIUM, http).
 
 ### Changed
 - `Factory\ServerRequestFactory` still implements contracts' `Http\ServerRequestFactoryInterface`, deprecated in 0.1.0-beta8; it implements PSR-17's `ServerRequestFactoryInterface` directly from 1.0.0-RC1, when the contracts alias is removed. Type against the PSR-17 interface (§10.4).
@@ -27,10 +28,12 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - M-http-11: `TrustedProxyClientIpResolver` uses utils' `Assert::parseCidr()` and `Assert::packedInCidr()` instead of its own CIDR parser and matcher. An invalid entry is refused with utils' `ValidationException` (an `InvalidArgumentException`), and a prefix is decimal digits only, as everywhere else in the framework.
 - M-http-17: `GlobalsFactory` uses utils' `ErrorCapture` to keep the upload directory's `mkdir()` warning quiet, instead of its own scoped error handler; an upload directory that cannot be created names `mkdir()`'s reason in its exception.
 - M-http-20: `Uri` and `ServerRequestUriMapper` use utils' `Http\DefaultPort` for a scheme's default port, instead of their own table and tests.
+- `GlobalsFactory` decodes a posted JSON body only up to `maxJsonBytes` (1 MiB) and `maxJsonDepth` (64), two new optional constructor arguments with the serializer's defaults. A body past either is left unparsed and reported by `BODY_ERROR_ATTRIBUTE`, as `malformed_json` when it nests too deeply and as the new `BODY_ERROR_TOO_LARGE` (`too_large`) when it is too long. The raw body is back at its start after the factory read it. A larger JSON upload needs a higher `maxJsonBytes` in `public/index.php`.
 
 ### Fixed
 - M-http-18: `Request` and `ServerRequest` refuse a method that is not an RFC 9110 token with `InvalidArgumentException`.
 - M-http-15: `GlobalsFactory` no longer reports a JSON body it could not read as an empty body, and tells a malformed JSON body from an empty one: the parsed body stays `null` and the request carries the new attribute `GlobalsFactory::BODY_ERROR_ATTRIBUTE` (`waffle.body_error`) set to `malformed_json`. An attribute rather than an exception: the factory runs before the PSR-15 pipeline, where the error handler's `InvalidArgumentException` → 400 mapping cannot catch it, and a throw would fail requests that pass today.
+- M-http-05: the body-error attribute and its values are utils' `Http\RequestBodyError`, which any component can read; the `GlobalsFactory` constants are its aliases.
 
 ## [0.1.0-beta7] — 2026-11
 

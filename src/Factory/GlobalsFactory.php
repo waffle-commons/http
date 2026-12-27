@@ -6,6 +6,7 @@ namespace Waffle\Commons\Http\Factory;
 
 use Closure;
 use IgorPhp\IgorBundle\Attribute\WorkerSafe;
+use InvalidArgumentException;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\StreamInterface;
 use Psr\Http\Message\UploadedFileInterface;
@@ -15,6 +16,7 @@ use Waffle\Commons\Http\ServerRequest;
 use Waffle\Commons\Http\Stream;
 use Waffle\Commons\Utils\Error\CapturedError;
 use Waffle\Commons\Utils\Error\ErrorCapture;
+use Waffle\Commons\Utils\Http\RequestBodyError;
 
 /**
  * Creates a ServerRequestInterface (PSR-7) instance from PHP superglobals.
@@ -24,20 +26,40 @@ use Waffle\Commons\Utils\Error\ErrorCapture;
  * Trusted-host enforcement is NOT performed here. Per RFC-003 §3.2 (Alpha 6 P0),
  * Host Header Injection is rejected by `Waffle\Commons\Pipeline\Middleware\TrustedHostMiddleware`
  * which sits between ErrorHandlerMiddleware and CoreRoutingMiddleware in the PSR-15 stack.
+ *
+ * A JSON body is decoded here, before the pipeline, so before anything knows who sent it: only up to a length and a
+ * depth, past which the body is left unparsed and reported ({@see RequestBodyError}).
  */
 class GlobalsFactory implements GlobalsFactoryInterface
 {
     /**
-     * The request attribute that reports a body the factory could not parse. It is
+     * The request attribute that reports a body the factory did not parse. It is
      * absent when the body parsed or was empty, so a `null` parsed body without it
      * keeps meaning "no body content" (PSR-7).
      */
-    public const string BODY_ERROR_ATTRIBUTE = 'waffle.body_error';
+    public const string BODY_ERROR_ATTRIBUTE = RequestBodyError::ATTRIBUTE;
 
     /**
-     * The {@see self::BODY_ERROR_ATTRIBUTE} value for a JSON body that is not valid JSON.
+     * The {@see self::BODY_ERROR_ATTRIBUTE} value for a JSON body that is not valid JSON, or nests too deeply.
      */
-    public const string BODY_ERROR_MALFORMED_JSON = 'malformed_json';
+    public const string BODY_ERROR_MALFORMED_JSON = RequestBodyError::MALFORMED_JSON;
+
+    /**
+     * The {@see self::BODY_ERROR_ATTRIBUTE} value for a JSON body that is too long.
+     */
+    public const string BODY_ERROR_TOO_LARGE = RequestBodyError::TOO_LARGE;
+
+    /** The longest JSON body decoded by default, in bytes: the serializer's own default. */
+    public const int DEFAULT_MAX_JSON_BYTES = 1_048_576;
+
+    /** The deepest JSON nesting decoded by default: the serializer's own default. */
+    public const int DEFAULT_MAX_JSON_DEPTH = 64;
+
+    /** The deepest nesting json_decode() accepts. */
+    private const int DEEPEST_JSON = 2_147_483_647;
+
+    /** A JSON body is read in pieces of this many bytes, so that reading stops at the limit. */
+    private const int READ_LENGTH = 8_192;
 
     /**
      * @var Closure(): StreamInterface
@@ -62,6 +84,11 @@ class GlobalsFactory implements GlobalsFactoryInterface
      *        $uploadedFilesNormalizer is left null (the default normalizer is built with it). Created on disk
      *        if it does not already exist — {@see \Waffle\Commons\Utils\Assert::within()} requires the base to
      *        be resolvable.
+     * @param int $maxJsonBytes The longest JSON body decoded, in bytes: at least 1.
+     * @param int $maxJsonDepth The deepest JSON nesting decoded, from 1 to json_decode()'s own limit. It counts the
+     *        innermost value too, as json_decode() does: 64 fits 63 nested lists or objects.
+     *
+     * @throws InvalidArgumentException When a JSON limit is out of range.
      */
     public function __construct(
         ?callable $bodyStreamFactory = null,
@@ -69,7 +96,11 @@ class GlobalsFactory implements GlobalsFactoryInterface
         ?ServerRequestHeadersMapper $headersMapper = null,
         ?ServerRequestUriMapper $uriMapper = null,
         ?string $uploadBaseDir = null,
+        private readonly int $maxJsonBytes = self::DEFAULT_MAX_JSON_BYTES,
+        private readonly int $maxJsonDepth = self::DEFAULT_MAX_JSON_DEPTH,
     ) {
+        self::assertJsonLimits($maxJsonBytes, $maxJsonDepth);
+
         // Provides a default factory if none is given
         $this->bodyStreamFactory = null !== $bodyStreamFactory
             ? $bodyStreamFactory(...)
@@ -85,6 +116,30 @@ class GlobalsFactory implements GlobalsFactoryInterface
             $uploadedFilesNormalizer ?? new UploadedFilesNormalizer($this->ensureUploadBaseDir($uploadBaseDir));
         $this->headersMapper = $headersMapper ?? new ServerRequestHeadersMapper();
         $this->uriMapper = $uriMapper ?? new ServerRequestUriMapper();
+    }
+
+    /**
+     * Checked at boot: a byte limit of 0 would refuse every body, and json_decode() throws a ValueError for each
+     * request when its depth is out of range.
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function assertJsonLimits(int $maxBytes, int $maxDepth): void
+    {
+        if ($maxBytes < 1) {
+            throw new InvalidArgumentException(sprintf(
+                "The request factory's maxJsonBytes must be at least 1, %d given.",
+                $maxBytes,
+            ));
+        }
+
+        if ($maxDepth < 1 || $maxDepth > self::DEEPEST_JSON) {
+            throw new InvalidArgumentException(sprintf(
+                "The request factory's maxJsonDepth must be between 1 and %d, %d given.",
+                self::DEEPEST_JSON,
+                $maxDepth,
+            ));
+        }
     }
 
     /**
@@ -161,15 +216,9 @@ class GlobalsFactory implements GlobalsFactoryInterface
         $cookies = $_COOKIE;
         $queryParams = $_GET;
         $uploadedFiles = $this->createUploadedFilesFromGlobals();
-        // Parsed body (depends on method and Content-Type). Malformed JSON leaves it
-        // null, like an empty body, and is reported by the body-error attribute.
-        $bodyError = null;
-        try {
-            $parsedBody = $this->getParsedBody($method, $headers, $body);
-        } catch (\JsonException) {
-            $parsedBody = null;
-            $bodyError = self::BODY_ERROR_MALFORMED_JSON;
-        }
+        // Parsed body (depends on method and Content-Type). A JSON body that is malformed or past
+        // the limits leaves it null, like an empty body, and is reported by the body-error attribute.
+        [$parsedBody, $bodyError] = $this->parseBody($method, $headers, $body);
 
         $request = new ServerRequest(
             $method,
@@ -188,36 +237,35 @@ class GlobalsFactory implements GlobalsFactoryInterface
     }
 
     /**
-     * Retrieves the parsed body (e.g., $_POST or decoded JSON).
+     * The parsed body (e.g., $_POST or decoded JSON), and the error to report when a body was not decoded.
      *
      * Dispatches to a per-content-type helper so the top-level method stays a
      * flat decision table (Beta-1 hardening: reduce cyclomatic complexity per
      * Roadmap §1.5).
      *
      * @param array<string, string> $headers
-     * @return array|object|null
-     * @throws \JsonException When a JSON body is malformed.
+     * @return array{0: array|null, 1: string|null}
      */
     #[WorkerSafe(
         reason: 'the single superglobal boundary (AGENTS.md section 2): $_POST is read at call time for the request being built',
     )]
-    private function getParsedBody(string $method, array $headers, StreamInterface $body): array|object|null
+    private function parseBody(string $method, array $headers, StreamInterface $body): array
     {
         if ('POST' !== $method) {
-            return null;
+            return [null, null];
         }
 
         $mime = $this->extractMimeType($headers);
 
         if ($this->isFormPostMime($mime)) {
-            return $_POST;
+            return [$_POST, null];
         }
 
         if ('application/json' === $mime) {
             return $this->parseJsonBody($body);
         }
 
-        return null;
+        return [null, null];
     }
 
     /**
@@ -243,22 +291,49 @@ class GlobalsFactory implements GlobalsFactoryInterface
     }
 
     /**
-     * Decodes a JSON request body into an array. Returns `null` on an empty body or a
-     * scalar/null payload. Malformed JSON and a failure to read the body are not
-     * those: they propagate, so neither is mistaken for "no body".
+     * Decodes a JSON request body into an array: `null` for an empty body or a scalar/null
+     * payload. A body that is too long, too deep or malformed is not those: its error comes
+     * with it. A failure to read the body propagates, so it is not mistaken for "no body".
      *
-     * @throws \JsonException When the body is not valid JSON.
+     * @return array{0: array|null, 1: string|null}
      */
-    private function parseJsonBody(StreamInterface $body): ?array
+    private function parseJsonBody(StreamInterface $body): array
     {
-        $bodyContents = $body->getContents();
-        if ($bodyContents === '') {
-            return null;
+        $json = $this->readJson($body);
+        if ($json === '') {
+            return [null, null];
         }
 
-        $decoded = json_decode(json: $bodyContents, associative: true, depth: 512, flags: JSON_THROW_ON_ERROR);
+        if (strlen($json) > $this->maxJsonBytes) {
+            return [null, self::BODY_ERROR_TOO_LARGE];
+        }
 
-        return is_array($decoded) ? $decoded : null;
+        // No JSON_THROW_ON_ERROR: the exception json_decode() throws would hold the whole body in its trace.
+        $decoded = json_decode(json: $json, associative: true, depth: $this->maxJsonDepth);
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            return [null, self::BODY_ERROR_MALFORMED_JSON];
+        }
+
+        return [is_array($decoded) ? $decoded : null, null];
+    }
+
+    /**
+     * Reads the body, at most one byte past the limit: enough to know that it is longer. A stream that can seek is
+     * then back at its start, so whoever reads the raw body next gets all of it.
+     */
+    private function readJson(StreamInterface $body): string
+    {
+        $json = '';
+        do {
+            $piece = $body->read(min(self::READ_LENGTH, $this->maxJsonBytes + 1 - strlen($json)));
+            $json .= $piece;
+        } while ($piece !== '' && strlen($json) <= $this->maxJsonBytes);
+
+        if ($body->isSeekable()) {
+            $body->rewind();
+        }
+
+        return $json;
     }
 
     /**

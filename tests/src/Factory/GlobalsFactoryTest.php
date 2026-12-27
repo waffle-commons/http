@@ -129,25 +129,148 @@ class GlobalsFactoryTest extends AbstractTestCase
 
     public function testAMalformedJsonBodyIsToldApartFromAnEmptyOne(): void
     {
-        $this->setGlobals(server: ['REQUEST_METHOD' => 'POST', 'CONTENT_TYPE' => 'application/json']);
-        $fromBody = static function (string $json): ServerRequestInterface {
-            $stream = new StreamFactory()->createStream($json);
-            $stream->rewind();
-            return new GlobalsFactory(bodyStreamFactory: static fn() => $stream)->createFromGlobals();
-        };
-
-        static::assertSame([], $fromBody('')->getAttributes());
+        static::assertSame([], $this->requestFromJson('')->getAttributes());
         static::assertSame(
             [GlobalsFactory::BODY_ERROR_ATTRIBUTE => GlobalsFactory::BODY_ERROR_MALFORMED_JSON],
-            $fromBody('{"a":')->getAttributes(),
+            $this->requestFromJson('{"a":')->getAttributes(),
         );
+    }
+
+    /** json_decode() counts the innermost value as a level: a limit of 64 fits 63 nested lists. */
+    public function testDecodesAJsonBodyDownToItsDepthLimitOnly(): void
+    {
+        $deepest = $this->requestFromJson(self::nested(GlobalsFactory::DEFAULT_MAX_JSON_DEPTH - 1));
+        $deeper = $this->requestFromJson(self::nested(GlobalsFactory::DEFAULT_MAX_JSON_DEPTH));
+
+        static::assertSame(64, GlobalsFactory::DEFAULT_MAX_JSON_DEPTH);
+        static::assertIsArray($deepest->getParsedBody());
+        static::assertNull($deepest->getAttribute(GlobalsFactory::BODY_ERROR_ATTRIBUTE));
+        static::assertNull($deeper->getParsedBody());
+        static::assertSame(
+            GlobalsFactory::BODY_ERROR_MALFORMED_JSON,
+            $deeper->getAttribute(GlobalsFactory::BODY_ERROR_ATTRIBUTE),
+        );
+    }
+
+    public function testDecodesAJsonBodyUpToItsByteLimitOnly(): void
+    {
+        $longest = '{"a":"' . str_repeat('x', times: GlobalsFactory::DEFAULT_MAX_JSON_BYTES - 8) . '"}';
+
+        $fits = $this->requestFromJson($longest);
+        $longer = $this->requestFromJson($longest . ' ');
+
+        static::assertSame(1_048_576, strlen($longest));
+        static::assertIsArray($fits->getParsedBody());
+        static::assertNull($fits->getAttribute(GlobalsFactory::BODY_ERROR_ATTRIBUTE));
+        static::assertNull($longer->getParsedBody());
+        static::assertSame(
+            GlobalsFactory::BODY_ERROR_TOO_LARGE,
+            $longer->getAttribute(GlobalsFactory::BODY_ERROR_ATTRIBUTE),
+        );
+    }
+
+    public function testTheLimitsAreTheApplicationsToSet(): void
+    {
+        $limited = $this->requestFromJson('{"a":[1]}', maxJsonBytes: 9, maxJsonDepth: 3);
+        $tooLong = $this->requestFromJson('{"a":[1]}', maxJsonBytes: 8, maxJsonDepth: 3);
+        $tooDeep = $this->requestFromJson('{"a":[1]}', maxJsonBytes: 9, maxJsonDepth: 2);
+
+        static::assertSame(['a' => [1]], $limited->getParsedBody());
+        static::assertSame('too_large', $tooLong->getAttribute(GlobalsFactory::BODY_ERROR_ATTRIBUTE));
+        static::assertSame('malformed_json', $tooDeep->getAttribute(GlobalsFactory::BODY_ERROR_ATTRIBUTE));
+    }
+
+    /** A body without an end is read one byte past the limit, never whole. */
+    public function testStopsReadingAJsonBodyPastItsByteLimit(): void
+    {
+        $this->setGlobals(server: ['REQUEST_METHOD' => 'POST', 'CONTENT_TYPE' => 'application/json']);
+        $served = 0;
+        $endless = $this->createStub(StreamInterface::class);
+        $endless
+            ->method('read')
+            ->willReturnCallback(static function (int $length) use (&$served): string {
+                $served += $length;
+                return str_repeat('x', times: max(0, $length));
+            });
+
+        $request = new GlobalsFactory(
+            bodyStreamFactory: static fn() => $endless,
+            maxJsonBytes: 20_000,
+        )->createFromGlobals();
+
+        static::assertSame(20_001, $served);
+        static::assertNull($request->getParsedBody());
+        static::assertSame(
+            GlobalsFactory::BODY_ERROR_TOO_LARGE,
+            $request->getAttribute(GlobalsFactory::BODY_ERROR_ATTRIBUTE),
+        );
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function readBodies(): iterable
+    {
+        yield 'parsed' => ['{"a":1}'];
+        yield 'malformed' => ['{"a":'];
+        yield 'too long' => ['{"a":"' . str_repeat('x', times: 40) . '"}'];
+    }
+
+    #[DataProvider('readBodies')]
+    public function testLeavesTheRawBodyAtItsStart(string $json): void
+    {
+        static::assertSame($json, $this->requestFromJson($json, maxJsonBytes: 20)->getBody()->getContents());
+    }
+
+    /** @return iterable<string, array{int, int, string}> */
+    public static function impossibleLimits(): iterable
+    {
+        yield 'no byte' => [0, 64, 'maxJsonBytes must be at least 1, 0 given'];
+        yield 'no depth' => [1, 0, 'maxJsonDepth must be between 1 and 2147483647, 0 given'];
+        yield 'deeper than json_decode() goes' => [
+            1,
+            2_147_483_648,
+            'maxJsonDepth must be between 1 and 2147483647, 2147483648 given',
+        ];
+    }
+
+    #[DataProvider('impossibleLimits')]
+    public function testALimitThatWouldFailEveryBodyIsRefusedAtConstruction(
+        int $maxJsonBytes,
+        int $maxJsonDepth,
+        string $message,
+    ): void {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($message);
+
+        new GlobalsFactory(maxJsonBytes: $maxJsonBytes, maxJsonDepth: $maxJsonDepth);
+    }
+
+    /** @param non-negative-int $depth */
+    private static function nested(int $depth): string
+    {
+        return str_repeat('[', times: $depth) . str_repeat(']', times: $depth);
+    }
+
+    private function requestFromJson(
+        string $json,
+        int $maxJsonBytes = GlobalsFactory::DEFAULT_MAX_JSON_BYTES,
+        int $maxJsonDepth = GlobalsFactory::DEFAULT_MAX_JSON_DEPTH,
+    ): ServerRequestInterface {
+        $this->setGlobals(server: ['REQUEST_METHOD' => 'POST', 'CONTENT_TYPE' => 'application/json']);
+        $stream = new StreamFactory()->createStream($json);
+        $stream->rewind();
+
+        return new GlobalsFactory(
+            bodyStreamFactory: static fn() => $stream,
+            maxJsonBytes: $maxJsonBytes,
+            maxJsonDepth: $maxJsonDepth,
+        )->createFromGlobals();
     }
 
     public function testABodyReadFailureIsNotTakenForAnEmptyJsonBody(): void
     {
         $this->setGlobals(server: ['REQUEST_METHOD' => 'POST', 'CONTENT_TYPE' => 'application/json']);
         $stream = $this->createStub(StreamInterface::class);
-        $stream->method('getContents')->willThrowException(new RuntimeException('read failed'));
+        $stream->method('read')->willThrowException(new RuntimeException('read failed'));
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('read failed');
