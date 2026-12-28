@@ -22,9 +22,11 @@ Released in lockstep with the Waffle Commons umbrella tag.
 - A host whose last label is a number is an IPv4 address only as a dotted quad (utils' `Http\NumericHost`). `Uri` refuses a shorthand such as `127.1`, `2130706433` or `0x7f000001` with an `InvalidArgumentException`, and a `Host` header that holds one leaves the request without a host, which `TrustedHostMiddleware` refuses.
 - `Response` gives 413 and 422 their RFC 9110 reason phrases, `Content Too Large` and `Unprocessable Content`, the names the error handler titles them with.
 - `Factory\ServerRequestFactory` still implements contracts' `Http\ServerRequestFactoryInterface`, deprecated in 0.1.0-beta8; it implements PSR-17's `ServerRequestFactoryInterface` directly from 1.0.0-RC1, when the contracts alias is removed. Type against the PSR-17 interface (§10.4).
+- **Breaking:** requires PHP `^8.5.14` (was `^8.5`), the security release of December 2026.
 - CI: TruffleHog v3.100.1 (pinned with its `version:` input), igor-php 0.11.0 (pinned for every step of the igor job), Composer 2.11.2 and the Codecov CLI v11.3.2, each a fixed release.
 - Development dependencies: PHPUnit 12.5.45, psalm 6.21.4, igor-php `^0.11.0` and mago `^1.61`. `phpunit.xml` drops `cacheResult`, the PHPUnit 12.5 default.
 - `composer igor` runs `scripts/igor-pinned.sh`: igor-php 0.11.0, the release pinned there, kept in `vendor/` after its first download.
+- `composer mago` runs `scripts/mago-pinned.sh`: Mago 1.61.0, the release pinned there, checked against its SHA-256 before it runs, kept in `vendor/` after its first download.
 - `igor.json`: `Psr\` is back among the safe namespaces, which igor's own defaults include.
 - M-http-12: `Request` and `ServerRequest` share one request-line implementation, the new `Abstract\AbstractRequest`: the Host header a URI sets is validated like any header value in both, and their withers return `static`. `Abstract\AbstractRequest` is `@internal`.
 - M-http-06: `Uri`, `ServerRequest`, `Response`, `Abstract\AbstractRequest`, `GlobalsFactory` and `Abstract\AbstractMessage` (headers, body, protocol version) keep their fields `readonly` and copy with clone-with. `AbstractMessage` sets them in a new protected constructor a subclass calls, and `normalizeHeaders()` no longer writes the header-name map.
