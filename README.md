@@ -50,11 +50,13 @@ $factory = new GlobalsFactory();
 $request = $factory->createFromGlobals(); // PSR-7 ServerRequestInterface
 ```
 
-The factory takes an optional `(callable(): StreamInterface) $bodyStreamFactory` so tests can inject a synthetic body without touching `php://input`:
+Every constructor argument is optional. `$bodyStreamFactory` lets a test inject a body without touching `php://input`; `$maxJsonBytes` (1 MiB) and `$maxJsonDepth` (64) bound the posted JSON the factory decodes before the pipeline runs:
 
 ```php
-public function __construct(?callable $bodyStreamFactory = null)
+$factory = new GlobalsFactory(bodyStreamFactory: static fn(): StreamInterface => $body, maxJsonBytes: 5_242_880);
 ```
+
+A JSON body that is malformed or past a limit is left unparsed and reported by the request attribute `waffle.body_error` (`malformed_json` or `too_large`), for the code that needs the body to answer.
 
 > **Security note.** `GlobalsFactory` does **not** enforce trusted hosts. Host-header anti-poisoning is handled one layer up by `Waffle\Commons\Pipeline\Middleware\TrustedHostMiddleware`, which sits between `ErrorHandlerMiddleware` and `CoreRoutingMiddleware` in the PSR-15 stack.
 
@@ -86,7 +88,7 @@ The emitter:
 
 ## 🧭 Architectural boundary (`mago guard`)
 
-An active dependency **perimeter** is enforced on every CI run by `vendor/bin/mago guard` (bundled into `composer mago`; zero baselines). The rules live in [`mago.toml`](./mago.toml) under `[guard.perimeter]` — a forbidden `use` statement fails the build, not a reviewer.
+An active dependency **perimeter** is enforced on every CI run by `composer guard` (bundled into `composer mago`; zero baselines). The rules live in [`mago.toml`](./mago.toml) under `[guard.perimeter]` — a forbidden `use` statement fails the build, not a reviewer.
 
 Production code under `Waffle\Commons\Http` may depend **only** on:
 

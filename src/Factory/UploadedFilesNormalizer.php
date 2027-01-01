@@ -127,12 +127,14 @@ final class UploadedFilesNormalizer
      * Reads a single nested field at $key from a $_FILES spec, returning $default
      * when the field is missing or not an array.
      */
-    private function nestedField(array $files, string $field, int|string $key, mixed $default): mixed
+    private function nestedField(array $files, string $field, int|string $key, ?int $default): array|int|string|null
     {
         $bucket = $files[$field] ?? null;
         if (!is_array($bucket)) {
             return $default;
         }
-        return $bucket[$key] ?? $default;
+        $value = $bucket[$key] ?? null;
+
+        return is_array($value) || is_int($value) || is_string($value) ? $value : $default;
     }
 }
